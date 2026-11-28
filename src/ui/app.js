@@ -1240,6 +1240,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const rc = test?.racer; if (!rc || test.ended) return;
     const ms = elapsed() * 1000, chars = ghostChars(ms);
     caretAt(ghostEl, chars);
+    ghostEl.classList.toggle("going", test.startT != null);
     const total = test.infinite ? Infinity : test.starts[test.targets.length] - 1;
     ghostEl.classList.toggle("done", test.startT != null && (chars >= total || (!rc.carry && ms >= rc.tl.end)));
     if (test.startT != null && now() - rc.shown > 120) {

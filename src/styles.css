@@ -103,16 +103,19 @@ body.hide-live .live .stat{display:none}
 .fix{left:50%;transform:translateX(-50%);top:-1.05em}
 .l.gap::after{content:"‸";left:-.3em;top:.84em}
 #pencil{position:absolute;width:4px;background:var(--pencil);border-radius:2px;pointer-events:none;z-index:1}
-/* the ghost (a past run) and rivals in a friend race: faint second carets, labelled above */
-#ghost,.ghosty{position:absolute;left:0;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--todo);opacity:.75;pointer-events:none;z-index:1;transition:transform 70ms linear,opacity .3s;will-change:transform}
+/* the ghost (a past run) and rivals in a friend race: faint, short second carets, labelled above */
+#ghost,.ghosty{position:absolute;left:0;width:2px;margin-left:-1px;border-radius:2px;background:var(--todo);opacity:.4;pointer-events:none;z-index:1;transition:transform 70ms linear,opacity .3s;will-change:transform}
 #ghost::before,.ghosty::before{content:attr(data-who);position:absolute;bottom:calc(100% + 3px);left:50%;transform:translateX(-50%);font:700 10px/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--todo);white-space:nowrap}
 #ghost[hidden],.ghosty[hidden]{display:none}
-#ghost.done,.ghosty.done{opacity:.35}
+#ghost.done,.ghosty.done{opacity:.18}
+/* your own ghost's label says who it is at the start, then gets out of the way once you're typing */
+#ghost::before{transition:opacity .5s .6s}
+#ghost.going::before{opacity:0}
 .ghosty.rival{background:var(--ink-muted);opacity:.55;transition:transform .22s linear,opacity .3s}
 .ghosty.rival::before{color:var(--ink-muted)}
 .ghosty.rival.gone{opacity:.15}
-.galley #ghost,.galley .ghosty{top:calc(var(--fs) * -.2);height:calc(var(--fs) * 1.4)}
-.page #ghost,.page .ghosty{top:0;height:calc(var(--fs) * 1.15)}
+.galley #ghost,.galley .ghosty{top:calc(var(--fs) * .1);height:calc(var(--fs) * .8)}
+.page #ghost,.page .ghosty{top:calc(var(--fs) * .175);height:calc(var(--fs) * .8)}
 .stat b.ahead{color:#2e9d62}
 .stat b.behind{color:var(--desk-pencil)}
 @media (prefers-reduced-motion:reduce){#ghost,.ghosty{transition:none}}
@@ -596,7 +599,7 @@ body.focus.typing-now .lanes{opacity:.5}
 body.racing .hint-race{display:inline}
 body.racing .hint-solo{display:none}
 body.ended .lanes{display:none}
-.ghosty.rival.isghost{background:transparent;border-left:3px dotted var(--ink-muted);margin-left:-1.5px;width:0}
+.ghosty.rival.isghost{background:transparent;border-left:2px dotted var(--ink-muted);margin-left:-1px;width:0}
 .ghosty.rival::before{bottom:calc(100% + 3px + var(--row, 0) * 13px)}
 
 /* the top bar: what to type, then that kind's options (see renderConfig) */
