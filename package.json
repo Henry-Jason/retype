@@ -1,7 +1,7 @@
 {
   "name": "retype",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.6.0",
   "description": "An accuracy-first typing trainer: proofreader's marks, a till-roll receipt and weak-word practice.",
   "type": "module",
   "scripts": {

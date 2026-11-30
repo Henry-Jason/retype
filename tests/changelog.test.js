@@ -1,0 +1,16 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { CHANGELOG, VERSION, unseen } from "../src/data/changelog.js";
+
+describe("changelog", () => {
+  it("matches package.json and runs newest first", () => {
+    expect(VERSION).toBe(JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version);
+    const v = CHANGELOG.map((e) => e.version.split(".").map(Number));
+    for (let i = 1; i < v.length; i++) expect(v[i - 1][0] * 1e6 + v[i - 1][1] * 1e3 + v[i - 1][2]).toBeGreaterThan(v[i][0] * 1e6 + v[i][1] * 1e3 + v[i][2]);
+  });
+  it("shows what you haven't seen", () => {
+    expect(unseen(VERSION)).toEqual([]);
+    expect(unseen("0.5.0").map((e) => e.version)).toEqual(["0.6.0", "0.5.1"]);
+    expect(unseen(null)).toHaveLength(1);
+  });
+});

@@ -12,6 +12,7 @@ import { encodeChallenge, decodeChallenge, dailySeed, compare, DAILY } from "../
 import { record, emptyState, loadProgress } from "../storage/progress-service.js";
 import { syncAccount, pushGalley, forgetAccount, clearAccount, ensureProfile, ensurePpBoard } from "../storage/account-sync.js";
 import { DEFAULTS, PRESETS, LIMITS, SLIDE, FS, FONTS, SETTINGS, saveSettings } from "./settings.js";
+import { CHANGELOG, VERSION, unseen } from "../data/changelog.js";
 import { playKey, playErr, playBell, playThunk, playTick } from "./sound.js";
 import { renderChart, drawChart } from "./chart.js";
 import { drawCard, downloadCard, drawRankCard } from "./share.js";
@@ -48,14 +49,14 @@ import { SURVIVAL, nextBatch, DAILY_SURV, dailySurvSeed, regionStart, rollingWpm
 
 export function startApp({ cfg, store, progress, accountsEnabled = false, cloudReady = Promise.resolve(null) }) {
   const stage = $("#stage"), track = $("#track"), tape = $(".tape"), pencil = $("#pencil"), input = $("#hidden"), tag = $("#tag");
-  const during = $("#during"), after = $("#after"), receipt = $("#receipt"), corrList = $("#corr"), drawer = $("#drawer"), scrim = $("#scrim");
+  const during = $("#during"), after = $("#after"), receipt = $("#receipt"), corrList = $("#corr");
   const typingView = $("#typingView"), statsView = $("#statsView"), doneBand = $("#done");
   const liveWpm = $("#liveWpm"), liveAcc = $("#liveAcc"), liveStreak = $("#liveStreak"), liveProg = $("#liveProg"), progLabel = $("#progLabel");
 
   let state = progress;
   // accounts: cloud is the Firebase layer once loaded; user is who's signed in
   let cloud = null, user = null, sync = "idle", syncError = "", boardName = "";
-  let test, wordEls, cache, center, rows, ticker, idleTimer, editing = null, drawerOpen = false, lastChart = null;
+  let test, wordEls, cache, center, rows, ticker, idleTimer, editing = null, lastChart = null;
   const galleyNo = () => pad(state.totals.galleys + 1, 4);
   let notice = "";
   let myQuotes = loadQuotes();
@@ -400,7 +401,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     nav("navbtn" + (location.hash === "#quotes" ? " on" : ""), `${ICON_QUOTE}Quotes${queueCount ? ` <i class="badge" title="${queueCount} to review">${queueCount}</i>` : ""}`, () => { location.hash = "quotes"; }, "openQuotes");
     nav("navbtn" + (location.hash === "#boards" ? " on" : ""), `${ICON_PODIUM}Boards`, () => { location.hash = "boards"; }, "openBoards");
     nav("navbtn" + (location.hash === "#stats" ? " on" : ""), `${ICON_CHART}Stats${annualNew ? ` <i class="badge" title="Your year in galleys is out">annual</i>` : editionNew ? ` <i class="badge" title="A new weekly edition is out">new</i>` : ""}`, () => { location.hash = annualNew ? "annual" : editionNew ? "edition" : "stats"; }, "openStats");
-    nav("navbtn icon", ICON_GEAR, openSettings, "openSettings", "Settings");
+    nav("navbtn icon", ICON_GEAR, () => { location.hash = location.hash === "#settings" ? "" : "settings"; }, "openSettings", "Settings");
     $("#openSettings").setAttribute("aria-label", "Settings");
     if (accountsEnabled) {
       if (user) {
@@ -548,56 +549,115 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     newTest({ kind: "normal" });
   }
 
-  /* ---------- settings drawer ---------- */
-  function openSettings() { drawerOpen = true; drawer.hidden = false; scrim.hidden = false; renderSettings(); $("#closeSettings").focus(); }
-  function closeSettings() { drawerOpen = false; drawer.hidden = true; scrim.hidden = true; if (test && !test.ended) focusInput(); }
-  $("#closeSettings").onclick = closeSettings;
-  scrim.onclick = closeSettings;
-  function renderSettings() {
-    const body = $("#settingsBody");
-    let html = "";
+  /* ---------- settings page ---------- */
+  // Every setting, in sections, with a search bar. Changing one updates it in place (no redraw),
+  // so the search and scroll stay put.
+  const slug = (t) => t.toLowerCase().replace(/[^a-z]+/g, "-");
+  function renderSettings(view = statsView) {
+    const sections = [];
     for (const s of SETTINGS) {
-      if (s.section) { html += `<div class="dsec">${s.section}</div>`; continue; }
-      if (s.when && !s.when(cfg)) continue;
-      html += `<div class="opt"><div class="t">${s.label}</div>${s.help ? `<div class="h">${s.help}</div>` : ""}<div class="seg" role="group" aria-label="${s.label}">` +
-        s.options.map(([v, l]) => `<button type="button" data-k="${s.key}" data-v='${JSON.stringify(v)}' aria-pressed="${String(cfg[s.key]) === String(v)}">${l}</button>`).join("") + `</div></div>`;
+      if (s.section) sections.push({ name: s.section, blurb: s.blurb, rows: [] });
+      else sections.at(-1).rows.push(s);
     }
+    const find = (...parts) => esc(parts.join(" ").toLowerCase());
+    const row = (s) => `<div class="opt" data-row="${s.key}" data-find="${find(s.label, s.help || "", s.options.map((o) => o[1]).join(" "))}">
+      <div class="txt"><div class="t">${s.label}</div>${s.help ? `<div class="h">${s.help}</div>` : ""}</div>
+      <div class="seg" role="group" aria-label="${s.label}">${s.options.map(([v, l]) => `<button type="button" data-k="${s.key}" data-v='${JSON.stringify(v)}' aria-pressed="${String(cfg[s.key]) === String(v)}">${l}</button>`).join("")}</div></div>`;
     // the desk: earned pencils, papers and inks; locked ones say what they need
     const have = deskHave();
-    const deskGroup = (kind, title, help) => `<div class="opt"><div class="t">${title}</div><div class="h">${help}</div><div class="seg desk" role="group" aria-label="${title}">` +
+    const deskRow = (kind, title, help) => `<div class="opt" data-find="${find(title, help, "desk colour unlock")}"><div class="txt"><div class="t">${title}</div><div class="h">${help}</div></div><div class="seg desk" role="group" aria-label="${title}">` +
       UNLOCKS[kind].map((it) => {
         const open = isUnlocked(it, have), on = chosen(kind, cfg[kind], have).id === it.id;
         const sw = it.color ? `<i class="sw" style="background:${it.color}"></i>` : "";
         return `<button type="button" data-desk="${kind}" data-id="${it.id}" aria-pressed="${on}" ${open ? "" : `disabled title="${esc(needs(it, (id) => featById(id)?.hint || id, rowLabel))}"`}>${sw}${esc(it.label)}${open ? "" : `<small>${it.level != null ? `Level ${it.level}` : it.row != null ? "Type case" : "Headline"}</small>`}</button>`;
       }).join("") + `</div></div>`;
-    const desk = `<div class="dsec">Desk</div>` + deskGroup("pencil", "Pencil", "The caret and the proof marks. More colours come with levels and headlines.") +
-      deskGroup("paper", "Till roll", "The paper your receipts print on.") + deskGroup("ink", "Stamp ink", "The finish stamp.");
-    html = html.replace(`<div class="dsec">Accuracy</div>`, desk + `<div class="dsec">Accuracy</div>`);
-    html = html.replace(`<div class="dsec">Code</div>`, `<div class="dact"><button type="button" id="manageQuotes">Your quotes</button></div><div class="dsec">Code</div>`);
-    html += `<div class="dsec">Keys</div><div class="keys"><kbd>tab</kbd><span>New galley (also from the results)</span><kbd>esc</kbd><span>Restart the same galley, finish a flow session, or close this panel</span><kbd>enter</kbd><span>Practise weak words, from the results</span><kbd>ctrl</kbd><span>with backspace, delete the whole word</span></div>`;
-    html += `<div class="dsec">Data</div><div class="h" style="font-size:13px;color:var(--desk-muted)">Settings are saved in this browser only. Your progress can be cleared from the Stats page.</div><div class="dact"><button type="button" id="resetSettings">Reset all settings</button></div>`;
-    body.innerHTML = html;
-    body.querySelectorAll("[data-desk]").forEach((b) => b.onclick = () => {
-      cfg[b.dataset.desk] = b.dataset.id; saveSettings(cfg); applyDisplay(); renderSettings();
+    const extra = {
+      Layout: `<h3 class="subsec">Desk</h3>` + deskRow("pencil", "Pencil", "The caret and the proof marks. More colours come with levels and headlines.") +
+        deskRow("paper", "Till roll", "The paper your receipts print on.") + deskRow("ink", "Stamp ink", "The finish stamp."),
+      Quotes: `<div class="opt" data-find="${find("your quotes add share manage")}"><div class="txt"><div class="t">Your quotes</div><div class="h">Add your own, share them, and heart favourites.</div></div><div class="dact"><button type="button" id="manageQuotes">Open Quotes</button></div></div>`
+    };
+    const card = (sec) => `<section class="scard setcard" id="set-${slug(sec.name)}" data-sec="${esc(sec.name)}"><h2>${sec.name}</h2>${sec.blurb ? `<p class="sub">${sec.blurb}</p>` : ""}${sec.rows.map(row).join("")}${extra[sec.name] || ""}</section>`;
+    const keys = `<section class="scard setcard" id="set-keys" data-sec="Keys"><h2>Keys</h2><div class="opt" data-find="${find("keys keyboard shortcuts tab esc enter backspace search")}"><div class="keys"><kbd>tab</kbd><span>New galley (also from the results)</span><kbd>esc</kbd><span>Restart the same galley, finish a flow session, or leave a page</span><kbd>enter</kbd><span>Practise weak words, from the results</span><kbd>ctrl</kbd><span>with backspace, delete the whole word</span><kbd>/</kbd><span>Search settings, on this page</span></div></div></section>`;
+    const data = `<section class="scard setcard" id="set-data" data-sec="Data"><h2>Data</h2><div class="opt" data-find="${find("data reset settings defaults clear progress")}"><div class="txt"><div class="t">Reset settings</div><div class="h">Settings are saved in this browser only. Your progress can be cleared from the Stats page.</div></div><div class="dact"><button type="button" id="resetSettings">Reset all settings</button></div></div></section>`;
+    const about = `<section class="scard setcard" id="set-whats-new" data-sec="What's new"><h2>What's new</h2><p class="sub">Corratype v${VERSION}</p>${CHANGELOG.map((e) => `<div class="opt chg" data-find="${find("what's new changelog version updates fixes", e.version, e.title, e.changes.join(" "))}"><div class="txt"><div class="t">${esc(e.title)} <span class="ver">v${e.version}</span></div><ul>${e.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div></div>`).join("")}</section>`;
+    const navNames = [...sections.map((x) => x.name), "Keys", "Data", "What's new"];
+    view.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+        <h1>Settings</h1>
+        <button type="button" class="go" id="setBack">Back to typing <kbd>esc</kbd></button>
+      </div>
+      <p class="lede">Saved in this browser as you change them.</p>
+      <div class="setlayout">
+        <nav class="setnav" aria-label="Sections">
+          <input type="search" id="setFind" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false"><kbd class="slash">/</kbd>
+          ${navNames.map((n) => `<button type="button" data-go="set-${slug(n)}">${esc(n)}</button>`).join("")}
+        </nav>
+        <div class="setmain">${sections.map(card).join("")}${keys}${data}${about}<div class="empty setnone" hidden>No settings match that. Try a shorter word.</div></div>
+      </div>`;
+    const v = view;
+    const refreshWhen = () => SETTINGS.forEach((s) => { if (s.when) v.querySelector(`[data-row="${s.key}"]`)?.classList.toggle("off-when", !s.when(cfg)); });
+    refreshWhen();
+    // search: every word has to match the setting's name, help, choices or section
+    const search = v.querySelector("#setFind");
+    const filter = () => {
+      const q = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      let any = false;
+      v.querySelectorAll(".setcard").forEach((c) => {
+        const sec = c.dataset.sec.toLowerCase();
+        let n = 0;
+        c.querySelectorAll(".opt").forEach((o) => { const hit = !q.length || q.every((w) => o.dataset.find.includes(w) || sec.includes(w)); o.classList.toggle("nomatch", !hit); if (hit && !o.classList.contains("off-when")) n++; });
+        c.hidden = q.length > 0 && !n; any ||= !c.hidden;
+        v.querySelector(`[data-go="${c.id}"]`)?.classList.toggle("dim", c.hidden);
+      });
+      v.querySelector(".setnone").hidden = any;
+    };
+    search.oninput = filter;
+    search.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); if (search.value) { search.value = ""; filter(); } else location.hash = ""; } };
+    v.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => v.querySelector("#" + b.dataset.go)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    v.querySelector("#setBack").onclick = () => { location.hash = ""; };
+    v.querySelectorAll("[data-desk]").forEach((b) => b.onclick = () => {
+      cfg[b.dataset.desk] = b.dataset.id; saveSettings(cfg); applyDisplay();
+      b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     });
-    body.querySelectorAll(".seg:not(.desk) button").forEach((b) => b.onclick = () => {
+    v.querySelectorAll(".seg:not(.desk) button").forEach((b) => b.onclick = () => {
       const s = SETTINGS.find((x) => x.key === b.dataset.k);
       cfg[s.key] = JSON.parse(b.dataset.v); saveSettings(cfg); applyDisplay();
-      if (s.quote) { if (test && test.quote && !test.ended) newTest(quoteSource(test.quote.id)); renderSettings(); return; }
-      if (s.restart && test && !test.ended && !test.code) restart();
-      else if (s.restart && test && !test.ended && test.code && (s.key === "indent" || s.key === "size" || s.key === "font")) restart();
-      renderSettings();
+      b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      refreshWhen(); filter();
+      if (s.quote) { if (test && test.quote && !test.ended) newTest(quoteSource(test.quote.id)); return; }
+      if (s.restart && test && !test.ended && (!test.code || s.key === "indent" || s.key === "size" || s.key === "font")) restart();
     });
-    $("#manageQuotes").onclick = () => { closeSettings(); location.hash = "quotes"; };
-    $("#resetSettings").onclick = () => {
+    v.querySelector("#manageQuotes").onclick = () => { location.hash = "quotes"; };
+    v.querySelector("#resetSettings").onclick = () => {
       Object.keys(cfg).forEach((k) => delete cfg[k]); Object.assign(cfg, DEFAULTS); saveSettings(cfg); applyDisplay();
       if (test && !test.ended) restart();
-      renderSettings(); renderConfig();
+      renderConfig(); renderSettings(v); toast("Settings reset.");
     };
   }
 
+  /* ---------- what's new ---------- */
+  // A small note in the corner when there's a release you haven't seen, with its version.
+  function whatsNew() {
+    let last = null;
+    try { last = localStorage.getItem("retype-version"); localStorage.setItem("retype-version", VERSION); } catch { return; }
+    if (!state.totals.galleys && !last) return; // a first visit: the welcome says enough
+    const fresh = unseen(last);
+    if (!fresh.length) return;
+    const top = fresh[0], more = fresh.length - 1;
+    document.body.insertAdjacentHTML("beforeend", `<aside class="whatsnew" id="whatsNew" role="status" aria-label="What's new">
+      <button type="button" class="x" aria-label="Dismiss">×</button>
+      <div class="wn-head">New · <span class="ver">v${top.version}</span></div>
+      <div class="wn-title">${esc(top.title)}</div>
+      <ul>${top.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+      <button type="button" class="linkbtn" id="wnAll">${more ? `And ${more} more ${more === 1 ? "update" : "updates"} since you were last here` : "All updates"}</button>
+    </aside>`);
+    const el = $("#whatsNew"), close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 250); };
+    el.querySelector(".x").onclick = () => { close(); focusInput(); };
+    $("#wnAll").onclick = () => { close(); location.hash = "settings"; setTimeout(() => $("#set-whats-new")?.scrollIntoView({ block: "start" }), 50); };
+  }
+
   /* ---------- lifecycle ---------- */
-  function focusInput() { if (!drawerOpen && test && !test.ended && statsView.hidden) input.focus(); }
+  function focusInput() { if (test && !test.ended && statsView.hidden) input.focus(); }
   function newTest(source) {
     clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer); stopGhost(); stopRace(); closeCeremony?.();
     document.body.classList.remove("ended", "typing-now", "quiet");
@@ -1670,8 +1730,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   });
   stage.addEventListener("mousedown", (e) => { e.preventDefault(); focusInput(); });
   document.addEventListener("keydown", (e) => {
-    if (drawerOpen) { if (e.key === "Escape") { e.preventDefault(); closeSettings(); } return; }
     if (!statsView.hidden) {
+      if (e.key === "/" && location.hash === "#settings" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); $("#setFind")?.focus(); return; }
       if (e.key === "Escape" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); location.hash = ""; }
       else if (e.key === "Enter" && e.target.tagName !== "INPUT" && e.target.tagName !== "BUTTON" && ($("#roomGhosts") || $("#roomStart"))) { e.preventDefault(); ($("#roomGhosts") || $("#roomStart")).click(); }
       return;
@@ -2183,10 +2243,10 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       if (c) { newTest(challengeSource(c)); }
       else { notice = "That challenge link didn't work, so here's an ordinary galley."; newTest({ kind: "normal" }); }
     }
-    const page = location.hash === "#stats" ? "stats" : location.hash === "#boards" ? "boards" : location.hash === "#quotes" ? "quotes" : location.hash === "#edition" ? "edition" : location.hash === "#annual" ? "annual" : location.hash.startsWith("#room") ? "room" : null;
+    const page = location.hash === "#stats" ? "stats" : location.hash === "#boards" ? "boards" : location.hash === "#quotes" ? "quotes" : location.hash === "#edition" ? "edition" : location.hash === "#annual" ? "annual" : location.hash === "#settings" ? "settings" : location.hash.startsWith("#room") ? "room" : null;
     // both pages draw into the same view; the typing view hides behind either
     statsView.hidden = !page; typingView.hidden = !!page;
-    for (const id of ["openStats", "openBoards", "openQuotes", "openRoom"]) $("#" + id)?.classList.toggle("on", page === id.slice(4).toLowerCase() || (id === "openStats" && (page === "edition" || page === "annual")));
+    for (const id of ["openStats", "openBoards", "openQuotes", "openRoom", "openSettings"]) $("#" + id)?.classList.toggle("on", page === id.slice(4).toLowerCase() || (id === "openStats" && (page === "edition" || page === "annual")));
     const back = () => { location.hash = ""; };
     const boardHandlers = {
       signedIn: !!user,
@@ -2201,7 +2261,10 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         return { ...p, entry };
       } : null
     };
-    if (page === "annual") {
+    if (page === "settings") {
+      input.blur();
+      if (!statsView.querySelector("#setFind")) { renderSettings(); window.scrollTo(0, 0); }
+    } else if (page === "annual") {
       input.blur();
       showAnnual(annualYear()).then(() => window.scrollTo(0, 0));
     } else if (page === "room") {
@@ -2282,5 +2345,6 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     welcomeOff = done;
   }
   route();
+  whatsNew();
   checkEdition().catch(() => {});
 }
