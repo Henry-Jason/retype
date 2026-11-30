@@ -13,7 +13,8 @@ export const LISTS = {
 
 /**
  * Generate a galley of n words.
- * weak/ratio: in a mixed galley, that share of words is drawn from the weak list instead.
+ * weak/ratio: in a drill, that share of words is drawn from the weak list instead. The weak list is
+ * plain words (equally likely) or { word, w } (likelier the heavier w is, so the worst come up most).
  * The same word never appears twice in a row.
  */
 export function genWords(n, { rand, list = "200", weak = null, ratio = 0, punct = false, nums = false } = {}) {
@@ -21,10 +22,18 @@ export function genWords(n, { rand, list = "200", weak = null, ratio = 0, punct 
   const out = [];
   let guard = 0;
   while (out.length < n && guard++ < n * 50) {
-    const w = weak && weak.length && rand() < ratio ? pick(rand, weak) : pick(rand, pool);
+    const w = weak && weak.length && rand() < ratio ? pickWeak(rand, weak) : pick(rand, pool);
     if (w !== out[out.length - 1]) out.push(w);
   }
   return decorate(out, { rand, punct, nums });
+}
+
+function pickWeak(rand, weak) {
+  if (typeof weak[0] === "string") return pick(rand, weak);
+  const total = weak.reduce((t, x) => t + x.w, 0);
+  let r = rand() * total;
+  for (const x of weak) { r -= x.w; if (r < 0) return x.word; }
+  return weak[weak.length - 1].word;
 }
 
 /** Optional capitals, punctuation and numbers. The last word always ends a sentence when punctuation is on. */

@@ -2,7 +2,7 @@
 export const DEFAULTS = {
   mode: "words", words: 25, time: 30,
   layout: "galley", lines: 3, size: "m", font: "courier", slide: "smooth", theme: "system",
-  stop: "off", backspace: "on", sudden: false, ratio: 0.4,
+  stop: "off", backspace: "on", sudden: false, ratio: 0.4, drillFocus: "both", drillLen: 50,
   list: "200", punct: false, nums: false,
   focus: false, live: true, paceLine: true, margin: true, roll: true, sound: "off", errSound: false, bell: true,
   indent: "auto", ghost: "best", lendGhosts: true, quietTop: true,
@@ -11,7 +11,7 @@ export const DEFAULTS = {
   quoteFrom: "all", quoteLen: "any", quoteSource: null, quoteClean: false, quoteFavs: false
 };
 
-export const PRESETS = { words: [25, 50, 100], time: [15, 30, 60, 120] };
+export const PRESETS = { words: [25, 50, 100], time: [15, 30, 60, 120], drill: [25, 50, 100] };
 export const LIMITS = { words: [1, 1000], time: [5, 600] };
 export const SLIDE = { off: 0, fast: 70, smooth: 110, slow: 160 };
 export const FS = { galley: { s: 34, m: 42, l: 50 }, page: { s: 24, m: 30, l: 36 } };
@@ -33,7 +33,7 @@ export const SETTINGS = [
   { key: "stop", label: "Stop on error", help: "Letter: you can't move on until you press the right key. Word: space won't work until the word is right.", options: [["off", "Off"], ["letter", "Letter"], ["word", "Word"]] },
   { key: "sudden", label: "Sudden death", help: "One mistake ends the galley. Sudden-death galleys keep their own bests and don't count towards rank.", options: [[false, "Off"], [true, "On"]], restart: true },
   { key: "backspace", label: "Backspace", help: "Limit corrections to train getting it right first time.", options: [["on", "Anywhere"], ["word", "This word only"], ["off", "Off"]] },
-  { key: "ratio", label: "Weak word share", help: "How often flagged words appear in a mixed galley.", options: [[0.25, "25%"], [0.4, "40%"], [0.6, "60%"]] },
+  { key: "ratio", label: "Drill: weak word share", help: "How much of a drill galley is your slow and mistyped words; the rest is ordinary words from your word list. Normal galleys never have them.", options: [[0.25, "25%"], [0.4, "40%"], [0.6, "60%"]] },
   { section: "Words" },
   { key: "list", label: "Word list", help: "The most common English words, from the top 200 up to the top 10,000.", options: [["200", "Top 200"], ["1k", "Top 1,000"], ["5k", "Top 5,000"], ["10k", "Top 10,000"]], restart: true },
   { key: "punct", label: "Punctuation", help: "Capitals, commas, full stops and question marks.", options: [[false, "Off"], [true, "On"]], restart: true },

@@ -6,7 +6,7 @@ import { analyse, describe } from "../core/analysis.js";
 import { chartData } from "../core/chart-data.js";
 import { SNIPPETS, scriptLines } from "../core/code.js";
 import { buildResult } from "../core/result.js";
-import { streak, dayKey, topWeak, score, modeKey, paceVsBest } from "../core/progress.js";
+import { streak, dayKey, score, modeKey, paceVsBest, drillPool, DRILL_FOCUS } from "../core/progress.js";
 import { rankFrom, grade } from "../core/pp.js";
 import { encodeChallenge, decodeChallenge, dailySeed, compare, DAILY } from "../core/challenge.js";
 import { record, emptyState, loadProgress } from "../storage/progress-service.js";
@@ -235,16 +235,19 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (test.code) return "code";
     if (k === "quote") return "quote";
     if (k === "daily" || k === "dsurv") return "today";
+    if (k === "drill") return "drill";
     if (k === "normal" && test.survival) return "survival";
     if (k === "normal") return cfg.mode === "flow" ? "time" : cfg.mode;
-    return null; // mixed, practice, challenge: the tag says what it is
+    return null; // practice, challenge: the tag says what it is
   }
   function renderConfig() {
     const box = $("#config"); box.replaceChildren();
     const sep = () => { const d = document.createElement("span"); d.className = "div"; box.appendChild(d); };
-    const btn = (label, pressed, onclick) => {
+    // on Stats, Quotes and the other pages, picking anything here takes you straight back to typing
+    const leavePage = () => { if (!statsView.hidden && location.hash) location.hash = ""; };
+    const btn = (label, pressed, onclick, { stay = false } = {}) => {
       const b = document.createElement("button"); b.type = "button"; b.textContent = label;
-      b.setAttribute("aria-pressed", String(pressed)); b.onclick = onclick; return b;
+      b.setAttribute("aria-pressed", String(pressed)); b.onclick = (e) => { if (!stay) leavePage(); onclick(e); }; return b;
     };
     const group = (cls = "grp") => { const g = document.createElement("div"); g.className = cls; box.appendChild(g); return g; };
     const fresh = () => newTest({ kind: "normal" });
@@ -259,12 +262,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     tabBtn("quote", "Quote", () => newTest(quoteSource(test?.quote?.id)));
     tabBtn("survival", "Survival", () => set({ mode: "survival" }));
     tabBtn("code", "Code", () => newTest({ kind: "code", idx: test && test.code ? test.source.idx : 0 }));
-    const today = btn("Today ▾", tab === "today", () => { todayOpen = !todayOpen; renderConfig(); });
+    tabBtn("drill", "Drills", () => newTest({ kind: "drill" })).title = "Your slow and mistyped words, turning up more often";
+    const today = btn("Today ▾", tab === "today", () => { todayOpen = !todayOpen; renderConfig(); }, { stay: true });
     today.setAttribute("aria-expanded", String(todayOpen));
     const wrap = document.createElement("div"); wrap.className = "todaywrap"; wrap.appendChild(today); modes.appendChild(wrap);
     if (todayOpen) {
       const m = document.createElement("div"); m.className = "todaymenu"; m.setAttribute("role", "menu");
-      const item = (label, sub, go) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.innerHTML = `${label}<small>${sub}</small>`; b.onclick = () => { todayOpen = false; go(); }; m.appendChild(b); };
+      const item = (label, sub, go) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.innerHTML = `${label}<small>${sub}</small>`; b.onclick = () => { todayOpen = false; leavePage(); go(); }; m.appendChild(b); };
       item("Daily galley", "40 words, the same for everyone", () => newTest(dailySource()));
       item("Daily survival", "3 lives, 30 wpm floor, one run that counts", () => newTest(dailySurvSource()));
       wrap.appendChild(m);
@@ -284,13 +288,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         const commit = (ok) => {
           if (done) return; done = true; editing = null;
           const v = Math.round(+inp.value);
-          if (ok && v >= LIMITS[mode][0] && v <= LIMITS[mode][1]) applyConfig(mode, v); else { renderConfig(); focusInput(); }
+          if (ok && v >= LIMITS[mode][0] && v <= LIMITS[mode][1]) { leavePage(); applyConfig(mode, v); } else { renderConfig(); focusInput(); }
         };
         inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); commit(true); } else if (e.key === "Escape") { e.preventDefault(); commit(false); } };
         inp.onblur = () => commit(true);
         g.appendChild(inp); requestAnimationFrame(() => { inp.focus(); inp.select(); });
       } else {
-        const c = btn(isCustom && active ? `${cfg[mode]} ✎` : "✎", active && isCustom, () => { editing = mode; renderConfig(); });
+        const c = btn(isCustom && active ? `${cfg[mode]} ✎` : "✎", active && isCustom, () => { editing = mode; renderConfig(); }, { stay: true });
         c.title = "Custom"; c.setAttribute("aria-label", isCustom ? `Custom: ${cfg[mode]}` : "Custom");
         g.appendChild(c);
       }
@@ -300,7 +304,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const g = group();
       const sel = document.createElement("select"); sel.className = "cfgsel"; sel.setAttribute("aria-label", label);
       for (const [v, l] of options) { const o = document.createElement("option"); o.value = v; o.textContent = l; if (String(v) === String(value)) o.selected = true; sel.appendChild(o); }
-      sel.onchange = () => onchange(sel.value);
+      sel.onchange = () => { leavePage(); onchange(sel.value); };
       g.appendChild(sel);
     };
     const extras = () => {
@@ -310,7 +314,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     };
     const wordList = () => select("Word list", cfg.list, [["200", "Top 200"], ["1k", "Top 1,000"], ["5k", "Top 5,000"], ["10k", "Top 10,000"]], (v) => {
       cfg.list = v; saveSettings(cfg);
-      newTest(test && test.source.kind === "mix" ? { ...plain(test.source), seed: undefined } : { kind: "normal" });
+      newTest({ kind: test && test.source.kind === "drill" ? "drill" : "normal" });
     });
 
     if (tab === "words" || tab === "time") {
@@ -342,6 +346,20 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const f = btn("", !!cfg.quoteFavs, () => { cfg.quoteFavs = !cfg.quoteFavs; saveSettings(cfg); newTest(quoteSource(test.quote.id)); });
       f.innerHTML = `${HEART(!!cfg.quoteFavs)} favourites`; f.className = "favbtn"; f.title = "Only quotes you've hearted";
       q.appendChild(f);
+    } else if (tab === "drill") {
+      const drillSet = (ch) => { Object.assign(cfg, ch); saveSettings(cfg); newTest({ kind: "drill" }); };
+      sep();
+      const len = group();
+      for (const v of PRESETS.drill) len.appendChild(btn(v, cfg.drillLen === v, () => drillSet({ drillLen: v })));
+      sep();
+      const f = group(); f.setAttribute("role", "group"); f.setAttribute("aria-label", "What to drill");
+      for (const [k, label, title] of [["both", "both", "Slips and slow words"], ["typos", "slips", "Words you mistype"], ["slow", "slow", "Words you type slower than usual"]]) {
+        const b = btn(label, cfg.drillFocus === k, () => drillSet({ drillFocus: k })); b.title = title; f.appendChild(b);
+      }
+      sep();
+      const sh = group(); sh.innerHTML = `<span class="lbl">share</span>`; sh.title = "How much of the galley is your weak words";
+      for (const v of [0.25, 0.4, 0.6]) sh.appendChild(btn(`${v * 100}%`, cfg.ratio === v, () => drillSet({ ratio: v })));
+      // the ordinary words in between come from the word list chosen under Words and Time
     } else if (tab === "code") {
       sep();
       select("Script", test.source.idx, SNIPPETS.map((sn, i) => [i, `${i + 1}. ${sn.title}`]), (v) => newTest({ kind: "code", idx: +v }));
@@ -503,7 +521,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
 
   function applyConfig(mode, v) {
     cfg.mode = mode; cfg[mode] = v; saveSettings(cfg);
-    newTest(test && test.source.kind === "mix" ? { ...test.source, seed: undefined } : { kind: "normal" });
+    newTest({ kind: "normal" });
   }
 
   /* ---------- settings drawer ---------- */
@@ -560,6 +578,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     clearInterval(ticker); clearTimeout(idleTimer); stopGhost(); stopRace(); closeCeremony?.();
     document.body.classList.remove("ended", "typing-now", "quiet");
     doneBand.hidden = true;
+    // a drill: your worst words right now (weighted, so the worst come up most), the rest ordinary words.
+    // The words are kept on the source, so Esc gives the same galley; Tab and Next build it afresh.
+    if (source.kind === "drill" && !source.weak) {
+      source = { ...source, weak: drillPool(state.weak, { focus: cfg.drillFocus }), ratio: cfg.ratio, focus: cfg.drillFocus,
+        opts: { mode: "words", length: cfg.drillLen, list: cfg.list, punct: cfg.punct, nums: cfg.nums, sudden: false } };
+    }
     const code = source.kind === "code", practice = source.kind === "practice", quoteMode = source.kind === "quote" || (source.kind === "room" && source.opts?.mode === "quote");
     // survival is its own kind of run; a mixed galley started from it falls back to words
     const mode = cfg.mode === "survival" && source.kind !== "normal" ? "words" : cfg.mode;
@@ -626,6 +650,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     else if (s.kind === "quote") newTest(quoteSource(s.quote.id));
     else if (s.kind === "challenge" || s.kind === "daily" || s.kind === "dsurv") newTest({ kind: "normal" });
     else if (s.kind === "practice") newTest({ ...s, seed: undefined, words: shuffleSpread(s.words, mulberry32(randomSeed())) });
+    else if (s.kind === "drill") newTest({ kind: "drill" });
     else newTest({ ...s, seed: undefined });
   }
   function updateTag() {
@@ -671,6 +696,14 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       $("#exitTag").onclick = () => { location.hash = "room=" + s.code; };
       return;
     }
+    if (s.kind === "drill") {
+      tag.hidden = false;
+      const n = s.weak.length;
+      tag.innerHTML = n >= 3
+        ? `<span>Drill · your ${n} worst ${esc(DRILL_FOCUS[s.focus] || DRILL_FOCUS.both)}, about ${Math.round(s.ratio * 100)}% of the galley${extra.length ? " · " + extra.join(" · ") : ""}</span>`
+        : `<span>Drill · ${n ? "only " + n + " weak " + (n === 1 ? "word" : "words") : "no weak words"} ${s.focus === "both" ? "" : "of that kind "}yet, so this is ${n ? "mostly " : ""}ordinary words. Play a few galleys and your ${esc(DRILL_FOCUS[s.focus] || DRILL_FOCUS.both)} will fill it.</span>`;
+      return;
+    }
     if (s.kind === "normal") {
       tag.hidden = !extra.length && !notice;
       tag.innerHTML = `<span>${[notice, ...extra].filter(Boolean).join(" · ")}</span>`;
@@ -680,9 +713,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     tag.hidden = false;
     tag.innerHTML = s.kind === "code"
       ? `<span>Python · ${esc(test.snippet.title)} · script ${s.idx + 1} of ${SNIPPETS.length}</span><button type="button" id="exitTag">Back to words</button>`
-      : s.kind === "mix"
-        ? `<span>Mixed galley · ${s.weak.length} weak words at ${Math.round(s.ratio * 100)}%${extra.length ? " · " + extra.join(" · ") : ""}</span><button type="button" id="exitTag">Stop mixing</button>`
-        : `<span>${esc(s.label)}</span><button type="button" id="exitTag">Exit practice</button>`;
+      : `<span>${esc(s.label)}</span><button type="button" id="exitTag">Exit practice</button>`;
     $("#exitTag").onclick = () => newTest({ kind: "normal" });
   }
   // The progress line along the paper: time left (timed), how far through (words), or how close
@@ -1533,7 +1564,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function nextFromResults() {
     if (test.race) { location.hash = room ? "room=" + room.code : "room"; return; }
     if (test.code || test.quote) { fresh(); return; }
-    newTest(test.source.kind === "mix" ? { ...plain(test.source), seed: undefined } : { kind: "normal" });
+    newTest({ kind: test.source.kind === "drill" ? "drill" : "normal" });
   }
   async function finish(t) {
     if (test.ended) return;
@@ -1780,8 +1811,6 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       (p) => `<div class="row"><span class="wd">${esc(p.bg[0])} → ${esc(p.bg[1])}</span><span class="e ${p.errs ? "" : "zero"}">${p.errs}</span><span class="n">${p.med != null ? Math.round(p.med) + "ms" : "–"}</span><span class="bar"><i style="width:${(p.score / maxP) * 100}%"></i></span></div>`)
       || `<div class="empty">Not enough letter pairs yet.</div>`;
     const drill = pairDrill(r.pairs.map((p) => p.bg), { rand: mulberry32(randomSeed()), list: cfg.list === "200" ? "1k" : cfg.list });
-    // the mix draws on everything you've typed, with this galley's trouble words first
-    const mixWords = [...new Set([...r.weak.map((w) => w.word), ...topWeak(state.weak, 12).map((w) => w.word)])].slice(0, 12);
     const modeLabel = cfg.mode === "words" ? `${cfg.words}-word` : cfg.mode === "time" ? `${cfg.time}-second` : cfg.mode === "survival" ? `${cfg.words}-word` : "flow";
     const q = test.quote;
     const canReport = q && q.community && !shared.has(q.id);
@@ -1795,7 +1824,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       ? `<div class="card"><h3>Next quote</h3><p>Another ${cfg.quoteLen === "any" ? "" : cfg.quoteLen + " "}quote at random.</p><button class="go" id="btnNext">Start <kbd>tab</kbd></button></div>
          <div class="card"><h3>Type it again</h3><p>The same quote, now you know where it bites.</p><button class="go" id="btnAgain">Start <kbd>esc</kbd></button></div>
          ${keepable ? `<div class="card"><h3>Keep this quote</h3><p>Add it to your own quotes.</p><button class="go" id="btnKeep">Add to yours</button></div>` : ""}`
-      : `<div class="card"><h3>Next galley</h3><p>${test.source.kind === "mix" ? "Another mixed galley, same weak words." : test.survival ? `Another survival run, ${esc(survivalLabel(test.opts.surv))}.` : `A fresh ${modeLabel} galley.`}</p>
+      : `<div class="card"><h3>Next galley</h3><p>${test.source.kind === "drill" ? "Another drill, built from your weak words as they stand now." : test.survival ? `Another survival run, ${esc(survivalLabel(test.opts.surv))}.` : `A fresh ${modeLabel} galley.`}</p>
           <button class="go" id="btnNext">Start <kbd>tab</kbd></button></div>`;
     during.hidden = true; after.hidden = false;
     after.innerHTML = `
@@ -1811,9 +1840,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       <div class="cards">
         <div class="card"><h3>Practise weak words</h3><p>A short galley of only this galley's flagged words, three of each.</p>
           <button class="go primary" id="btnPractice" ${r.weak.length ? "" : "disabled"}>Start <kbd>enter</kbd></button></div>
-        <div class="card"><h3>Mix them in</h3><p>A ${modeLabel} galley where your trouble words, from this galley and before, turn up more often. Stays on until you stop it.</p>
-          <div class="ratio" id="ratio" role="group" aria-label="Share of weak words">${[0.25, 0.4, 0.6].map((v) => `<button type="button" data-v="${v}" aria-pressed="${cfg.ratio === v}">${v * 100}%</button>`).join("")}</div>
-          <button class="go" id="btnMix" ${mixWords.length ? "" : "disabled"}>Start mixed galley</button></div>
+        ${test.source.kind === "drill" ? "" : `<div class="card"><h3>Drill them</h3><p>Drills mode: a galley where your slow and mistyped words, from this galley and every one before, turn up more often.</p>
+          <button class="go" id="btnMix">Start drill</button></div>`}
         <div class="card"><h3>Drill slow pairs</h3><p>${drill ? `30 words built around ${esc(drill.pairs.join(", "))}.` : "Needs a few more slow pairs first."}</p>
           <button class="go" id="btnDrill" ${drill ? "" : "disabled"}>Start drill</button></div>
         ${nextCard}
@@ -1822,7 +1850,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       <div class="foot">${r.keys} keystrokes timed. Latencies after a pause, a correction or a gap over 2s are left out.</div>`;
     drawResultChart(r);
     $("#btnPractice").onclick = () => newTest({ kind: "practice", words: shuffleSpread(r.weak.flatMap((w) => [w.word, w.word, w.word]), mulberry32(randomSeed())), label: `Practice · ${r.weak.length} weak words ×3` });
-    $("#btnMix").onclick = () => newTest({ kind: "mix", weak: mixWords, ratio: cfg.ratio });
+    $("#btnMix")?.addEventListener("click", () => newTest({ kind: "drill" }));
     $("#btnDrill").onclick = () => { if (drill) newTest({ kind: "practice", words: drill.words, label: `Pair drill · ${drill.pairs.join(" ")}` }); };
     $("#btnNext")?.addEventListener("click", nextFromResults);
     $("#btnRoom")?.addEventListener("click", nextFromResults);
@@ -1861,11 +1889,6 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       if (out.added) setMine(out.list);
       e.currentTarget.textContent = "Added"; e.currentTarget.disabled = true;
     });
-    $("#ratio").onclick = (e) => {
-      const b = e.target.closest("button"); if (!b) return;
-      cfg.ratio = +b.dataset.v; saveSettings(cfg);
-      $("#ratio").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    };
     wireShare(r, no); wireChallenge(r); wireGhost();
   }
 
@@ -2028,7 +2051,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         onBack: () => { location.hash = ""; },
         onDaily: () => { location.hash = ""; newTest(dailySource()); },
         onPractice: (words) => { location.hash = ""; newTest({ kind: "practice", words: shuffleSpread(words.flatMap((w) => [w, w, w]), mulberry32(randomSeed())), label: `Practice · ${words.length} trouble words ×3` }); },
-        onMix: (words) => { location.hash = ""; newTest({ kind: "mix", weak: words, ratio: cfg.ratio }); },
+        onDrill: () => { location.hash = ""; newTest({ kind: "drill" }); },
         onReset: async () => {
           if (user && cloud) await clearAccount({ store, cloud, uid: user.uid });
           else await store.clear();

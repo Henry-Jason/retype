@@ -78,3 +78,13 @@ describe("pair drill", () => {
     expect(pairDrill(["qz"], { rand: mulberry32(2) })).toBeNull();
   });
 });
+
+describe("weighted drill words", () => {
+  it("brings the heavier weak words up more often", () => {
+    const weak = [{ word: "heavy", w: 3 }, { word: "light", w: 0.5 }];
+    const got = genWords(2000, { rand: mulberry32(5), weak, ratio: 0.5 });
+    const heavy = got.filter((x) => x === "heavy").length, light = got.filter((x) => x === "light").length;
+    expect(heavy + light).toBeGreaterThan(700); // about half, less the odd repeat that gets skipped
+    expect(heavy).toBeGreaterThan(light * 3);
+  });
+});

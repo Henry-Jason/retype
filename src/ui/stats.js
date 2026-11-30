@@ -20,7 +20,7 @@ export function resultLabel(r) {
   if (r.kind === "challenge") return `challenge · ${r.mode === "time" ? `${r.length}s` : `${r.length} words`}`;
   if (r.mode === "survival") return [r.kind === "dsurv" ? `daily survival · ${new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "survival", `${r.wordsDone} words`, r.surv ? survivalLabel(r.surv) : "", r.punct ? "punctuation" : "", r.nums ? "numbers" : ""].filter(Boolean).join(" · ");
   const base = r.mode === "flow" ? "flow" : r.mode === "time" ? `${r.length}s` : `${r.length} words`;
-  const extra = [r.kind === "mix" ? "mixed" : "", r.list && r.list !== "200" ? (LISTS[r.list]?.label || r.list).toLowerCase() : "", r.punct ? "punctuation" : "", r.nums ? "numbers" : "", r.sudden ? "sudden death" : ""].filter(Boolean);
+  const extra = [r.kind === "mix" ? "mixed" : r.kind === "drill" ? "drill" : "", r.list && r.list !== "200" ? (LISTS[r.list]?.label || r.list).toLowerCase() : "", r.punct ? "punctuation" : "", r.nums ? "numbers" : "", r.sudden ? "sudden death" : ""].filter(Boolean);
   return [base, ...extra].join(" · ");
 }
 export const bestLabel = (key) => {
@@ -96,7 +96,7 @@ function topPlaysCard(top) {
         <li><b>Harder words</b> earn more: about 0.85× for the top 200, 1× for the top 1,000, 1.2× for the top 5,000, a little more with punctuation or numbers.</li>
         <li><b>Length:</b> 0.9× at 25 words, 1× at 50, up to 1.2× at 100 words or more.</li>
         <li><b>Your total</b> is your best galley, plus 95% of your second best, 90% of your third and so on, down your top ${R.top}. It only goes up when you set a new top galley.</li>
-      </ul>Plain, mixed, daily, challenge and friend-race galleys of ${R.minWords}+ words count; practice, code, flow and sudden death don't. Grades go by accuracy: SS at 100%, S at 98%, A at 95%, B at 90%, C at 85%.</details></div>`;
+      </ul>Plain, daily, challenge and friend-race galleys of ${R.minWords}+ words count; drills, practice, code, flow and sudden death don't. Grades go by accuracy: SS at 100%, S at 98%, A at 95%, B at 90%, C at 85%.</details></div>`;
 }
 
 /** The scrapbook: every headline you've made, newest first, and the stories still unreported. */
@@ -182,7 +182,7 @@ export function renderStats(view, state, handlers) {
       <div class="scard wide"><h2>Words that need work</h2>
         <div class="sub">Built up over every galley you've typed. A word drops off once you've typed it cleanly and at your normal pace a few times.</div>
         ${weak.length ? `<div class="chips">${weak.map((w) => `<span>${esc(w.word)}<i>${w.trouble.toFixed(1)}</i></span>`).join("")}</div>
-        <div class="sactions"><button type="button" class="go primary" id="statsPractice">Practise these</button><button type="button" class="go" id="statsMix">Mix them into galleys</button></div>` : `<div class="sub">Nothing flagged yet.</div>`}</div>
+        <div class="sactions"><button type="button" class="go primary" id="statsPractice">Practise these</button><button type="button" class="go" id="statsMix">Drill them</button></div>` : `<div class="sub">Nothing flagged yet.</div>`}</div>
       <div class="scard wide"><h2>Data</h2><div class="sub">${handlers.account?.user ? "Clearing removes every galley, best, streak and weak word from your account and this browser. It can't be undone." : "Clearing removes every saved galley, best, streak and weak word from this browser. Settings stay."}</div>
         <div class="sactions"><button type="button" class="go danger" id="statsReset">Clear my progress</button></div></div>
     </div>`;
@@ -199,7 +199,7 @@ export function renderStats(view, state, handlers) {
   if (top.length) placeLine(view.querySelector("#placeLine"), handlers.signedIn ? handlers : {});
   if (weak.length) {
     view.querySelector("#statsPractice").onclick = () => handlers.onPractice(weak.slice(0, 10).map((w) => w.word));
-    view.querySelector("#statsMix").onclick = () => handlers.onMix(weak.slice(0, 12).map((w) => w.word));
+    view.querySelector("#statsMix").onclick = () => handlers.onDrill();
   }
   const reset = view.querySelector("#statsReset");
   reset.onclick = () => {

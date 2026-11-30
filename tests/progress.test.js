@@ -122,3 +122,28 @@ describe("pace against your best", () => {
     expect(paceVsBest({ wpm: 50.5, acc: 100, best: 50, secs: 10, words: 10 })).toBe("even");
   });
 });
+
+import { drillPool } from "../src/core/progress.js";
+describe("drill pool", () => {
+  const w = (word, errs, occ = 1, slow = 0) => ({ word, errs, occ, slow });
+  it("keeps slips and slowness apart as well as together", () => {
+    const p = updateWeak({}, [w("slip", 2), w("crawl", 0, 1, 1.5)], 1);
+    expect(p.slip).toMatchObject({ trouble: 2, typo: 2, slow: 0 });
+    expect(p.crawl).toMatchObject({ trouble: 1.5, typo: 0, slow: 1.5 });
+  });
+  it("aims at what you ask for, worst first, with weights", () => {
+    const p = updateWeak({}, [w("slip", 2), w("crawl", 0, 1, 1.5), w("both", 1, 1, 1.2), w("fine", 0)], 1);
+    expect(drillPool(p).map((x) => x.word)).toEqual(["both", "slip", "crawl"]);
+    expect(drillPool(p, { focus: "typos" }).map((x) => x.word)).toEqual(["slip", "both"]);
+    expect(drillPool(p, { focus: "slow" })).toEqual([{ word: "crawl", w: 1.5 }, { word: "both", w: 1.2 }]);
+    expect(drillPool(p, { n: 1 })).toHaveLength(1);
+  });
+  it("leaves old unsplit entries out of a focused drill until they're typed again, and skips numbers", () => {
+    const p = { old: { trouble: 2, seen: 3, last: 0 }, "1997": { trouble: 3, typo: 3, slow: 0, seen: 1, last: 0 } };
+    expect(drillPool(p).map((x) => x.word)).toEqual(["old"]);
+    expect(drillPool(p, { focus: "typos" })).toEqual([]);
+    const q = updateWeak(p, [w("old", 1)], 1);
+    expect(q.old.typo).toBe(1);
+    expect(drillPool(q, { focus: "typos" }).map((x) => x.word)).toEqual(["old"]);
+  });
+});

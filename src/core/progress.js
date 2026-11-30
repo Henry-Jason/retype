@@ -110,9 +110,29 @@ export function updateWeak(profile, words, at) {
     // several appearances in one galley count as more evidence, up to three
     const rate = 1 - (1 - WEAK_RATE) ** Math.min(w.occ, 3);
     const trouble = old ? old.trouble + (now - old.trouble) * rate : now;
-    next[w.word] = { trouble: Math.max(0, Math.min(trouble, 5)), seen: (old ? old.seen : 0) + w.occ, last: at };
+    // the two halves of trouble, kept apart so a drill can aim at slips or at slowness
+    // (entries from before they were split start from this galley)
+    const typoNow = w.errs / w.occ, slowNow = w.slow || 0;
+    const typo = old && old.typo != null ? old.typo + (typoNow - old.typo) * rate : typoNow;
+    const slow = old && old.slow != null ? old.slow + (slowNow - old.slow) * rate : slowNow;
+    const clamp = (x) => Math.max(0, Math.min(x, 5));
+    next[w.word] = { trouble: clamp(trouble), typo: clamp(typo), slow: clamp(slow), seen: (old ? old.seen : 0) + w.occ, last: at };
   }
   return next;
+}
+
+/**
+ * The words a drill galley leans on, worst first, each with a weight (how much trouble it gives).
+ * focus: "both" (slips and slowness), "typos" or "slow". Numbers aren't drilled.
+ */
+export const DRILL_FOCUS = { both: "slips and slow words", typos: "slips", slow: "slow words" };
+export function drillPool(profile, { focus = "both", n = 20, min = 0.25 } = {}) {
+  const part = focus === "typos" ? "typo" : focus === "slow" ? "slow" : "trouble";
+  return Object.entries(profile || {})
+    .filter(([word, v]) => /[a-z]/i.test(word) && v[part] != null && v[part] >= min)
+    .sort((a, b) => b[1][part] - a[1][part])
+    .slice(0, n)
+    .map(([word, v]) => ({ word, w: v[part] }));
 }
 /** The words that need the most work, most troublesome first. */
 export function topWeak(profile, n = 10, min = 0.25) {
