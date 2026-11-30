@@ -1,4 +1,6 @@
 // The stats page: level, PP and rank, streak, totals, recent galleys, personal bests and the weak-word profile.
+import { SLIPS, slipProfile } from "../core/slips.js";
+import { rhythmScore, packedTimes } from "../core/rhythm.js";
 import { streak, topWeak, dayKey, isRanked } from "../core/progress.js";
 import { RANKS, rankFrom, grade, PP_RULES } from "../core/pp.js";
 import { placeLine } from "./boards.js";
@@ -139,6 +141,24 @@ export function renderStats(view, state, handlers) {
   for (const r of state.recent) if (r.kind === "daily") dailyFirst.set(r.day, r);
   const dailies = [...dailyFirst.values()].sort((a, b) => b.at - a.at).slice(0, 7);
 
+  // how your fingers go wrong, and how even they are, over recent galleys
+  const slips = slipProfile(state.recent);
+  const slipMax = Math.max(1, ...slips.ranked.map((t) => slips.counts[t]));
+  const slipCard = `<div class="scard wide"><h2>Slip types</h2>
+    <div class="sub">What kind of mistakes you've made over your last ${slips.galleys} ${slips.galleys === 1 ? "galley" : "galleys"}${slips.keys ? `: ${slips.total} in ${slips.keys.toLocaleString()} keys` : ""}. A slip drill aims words at one kind.</div>
+    ${slips.ranked.length ? `<div class="sliprows">${slips.ranked.map((t) => `<div class="sliprow"><span class="nm">${esc(SLIPS[t].label)}${SLIPS[t].eg ? ` <small>${esc(SLIPS[t].eg)}</small>` : ""}</span><span class="bar"><i style="width:${(slips.counts[t] / slipMax) * 100}%"></i></span><span class="num">${slips.counts[t]}</span><button type="button" class="linkbtn" data-slip="${t}">Drill</button></div>`).join("")}</div>` : `<div class="sub">No slips yet.</div>`}</div>`;
+  const rhythms = state.recent.slice(0, 30).map((r) => rhythmScore(packedTimes(r.keys))).filter((x) => x != null).reverse();
+  let rhythmCard = "";
+  if (rhythms.length) {
+    const avgOf = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const W = 600, H = 50, X = (i) => (rhythms.length < 2 ? W / 2 : (i / (rhythms.length - 1)) * W), Y = (v) => H - (v / 100) * (H - 4) - 2;
+    const line = rhythms.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+    const lately = avgOf(rhythms.slice(-5)), before = rhythms.length >= 10 ? avgOf(rhythms.slice(0, -5)) : null;
+    rhythmCard = `<div class="scard wide"><h2>Rhythm</h2><div class="big">${Math.round(lately)}</div>
+      <div class="sub">How even your keystrokes are, 0 to 100, over your last five galleys${before != null ? ` (${Math.round(before)} before that)` : ""}. Steady typing scores high however fast it is; bursts and stalls pull it down. The metronome in Settings helps.</div>
+      ${rhythms.length >= 2 ? `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Rhythm over your last ${rhythms.length} galleys"><path class="l" d="${line}" vector-effect="non-scaling-stroke"></path></svg>` : ""}</div>`;
+  }
+
   let spark = `<div class="sub">Ranked galleys will show here.</div>`;
   if (ranked.length >= 2) {
     const W = 600, H = 70, max = Math.max(...ranked.map((r) => r.score)) * 1.1 || 1;
@@ -179,6 +199,8 @@ export function renderStats(view, state, handlers) {
         ${bestRows ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Galley</th><th class="num">Score</th><th class="num">WPM</th><th class="num">Accuracy</th><th>Set</th></tr></thead><tbody>${bestRows}</tbody></table></div>` : `<div class="sub">Each kind of galley keeps its own best.</div>`}</div>
       ${typeCase(state.typecase || {})}
       ${scrapbook(state.feats || {})}
+      ${slipCard}
+      ${rhythmCard}
       <div class="scard wide"><h2>Words that need work</h2>
         <div class="sub">Built up over every galley you've typed. A word drops off once you've typed it cleanly and at your normal pace a few times.</div>
         ${weak.length ? `<div class="chips">${weak.map((w) => `<span>${esc(w.word)}<i>${w.trouble.toFixed(1)}</i></span>`).join("")}</div>
@@ -201,6 +223,7 @@ export function renderStats(view, state, handlers) {
     view.querySelector("#statsPractice").onclick = () => handlers.onPractice(weak.slice(0, 10).map((w) => w.word));
     view.querySelector("#statsMix").onclick = () => handlers.onDrill();
   }
+  view.querySelectorAll(".sliprow [data-slip]").forEach((b) => b.onclick = () => handlers.onSlipDrill(b.dataset.slip));
   const reset = view.querySelector("#statsReset");
   reset.onclick = () => {
     if (reset.dataset.armed) { handlers.onReset(); return; }

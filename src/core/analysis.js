@@ -20,7 +20,7 @@ export const median = (a) => {
 export function analyse(session, secs) {
   const { keys, targets, typed, cur } = session;
   secs = Math.max(secs, 0.001);
-  const inst = new Map(), bigrams = new Map();
+  const inst = new Map(), bigrams = new Map(), leads = [];
   let errors = 0, corrections = 0, prev = null;
   for (const k of keys) {
     if (k.life) continue; // a survival life lost to the speed floor: not a key
@@ -32,6 +32,8 @@ export function analyse(session, secs) {
     if (k.exp == null) { I.errs++; prev = k; continue; }
     if (!k.ok) I.errs++;
     else if (k.dt != null && k.pos > 0) I.lats.push(k.dt);
+    // the gap before a word's first letter, straight after the space: reading time, not finger time
+    if (k.pos === 0 && k.w > 0 && k.dt != null && prev && prev.space) leads.push({ w: k.w, ms: k.dt });
     // a pair counts only when its two keys were typed one after the other, the first one correctly
     if (k.pos > 0 && prev && !prev.bs && !prev.space && prev.w === k.w && prev.pos === k.pos - 1 && prev.ok) {
       const tgt = targets[k.w], bg = tgt[k.pos - 1] + tgt[k.pos];
@@ -62,6 +64,12 @@ export function analyse(session, secs) {
     return { bg, med, errs: B.errs, n: B.n, score: (med ?? globalMed) * (1 + B.errs / B.n) };
   }).filter((p) => p.n >= 2 || p.errs > 0).sort((x, y) => y.score - x.score).slice(0, 8);
 
+  // hesitations: a word you stalled before, well past your usual gap between keys
+  const bar = Math.max(globalMed * 2.5, 250);
+  const stalls = leads.filter((l) => l.ms > bar);
+  const hesitations = [...stalls].sort((a, b) => b.ms - a.ms).slice(0, 6).map((l) => ({ word: norm(targets[l.w]), ms: l.ms }));
+  const hesitation = { count: stalls.length, of: leads.length, lost: stalls.reduce((t, l) => t + (l.ms - globalMed), 0) / 1000, bar };
+
   let chars = 0;
   for (let w = 0; w <= Math.min(cur, targets.length - 1); w++) {
     if (typed[w] === targets[w]) chars += targets[w].length + (w < cur ? 1 : 0);
@@ -73,7 +81,7 @@ export function analyse(session, secs) {
     raw: total / 5 / (secs / 60),
     acc: total ? (okKeys / total) * 100 : 100,
     errors, corrections, keys: total, best: session.best,
-    words, weak, pairs, globalMed
+    words, weak, pairs, globalMed, hesitations, hesitation
   };
 }
 

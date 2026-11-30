@@ -70,6 +70,9 @@ describe("galley results", () => {
     await assertFails(setDoc(doc(as("ana"), "users/ana/results/r1"), result("r1", "ben")));
     await assertFails(setDoc(doc(as("ana"), "users/ana/results/r1"), result("r2", "ana")));
   });
+  it("takes drill galleys", async () => {
+    await assertSucceeds(setDoc(doc(as("ana"), "users/ana/results/r9"), result("r9", "ana", { kind: "drill" })));
+  });
   it("refuses impossible numbers and the wrong shapes", async () => {
     await assertFails(setDoc(doc(as("ana"), "users/ana/results/r1"), result("r1", "ana", { acc: 140 })));
     await assertFails(setDoc(doc(as("ana"), "users/ana/results/r1"), result("r1", "ana", { wpm: -5 })));

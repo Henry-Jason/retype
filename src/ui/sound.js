@@ -71,3 +71,12 @@ export function playThunk(enabled) {
   ng.gain.setValueAtTime(0.35, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
   src.connect(f).connect(ng).connect(a.destination); src.start(t); src.stop(t + 0.08);
 }
+
+/** The metronome: a short, soft woodblock tick. Always on when asked for, whatever the key sound. */
+export function playTick() {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+  o.type = "triangle"; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.03);
+  g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.06);
+}

@@ -685,3 +685,24 @@ body.quiet header.wrap:hover{opacity:1}
 .welcome h2{margin:0 0 8px;font:700 16px var(--ui)}
 .welcome ul{margin:0 0 12px;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:1.45}
 .welcome .sub{font-size:13px;color:var(--ink-muted);margin-left:8px}
+
+/* look-ahead: words further ahead than the setting allows */
+.w{transition:opacity .15s}
+.w.far{opacity:.08}
+
+/* the clean ladder: a rung up, back down, retired */
+.w.rung{text-decoration:underline dotted 2px #3a9a5b;text-underline-offset:.25em}
+.w.slid{opacity:.85}
+.w.retired{text-decoration:underline double 2px #3a9a5b;text-underline-offset:.25em}
+/* sprint intervals: the paper's edge says which stretch you're in */
+.stage.sprinting{box-shadow:inset 0 4px 0 var(--pencil)}
+.stage.easing{box-shadow:inset 0 4px 0 #3a9a5b}
+#sprintPhase.sprint{color:var(--pencil)}
+#sprintPhase.easy{color:#3a9a5b}
+.note.coach b{font:800 11px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--pencil);margin-right:6px}
+.sliprows{display:grid;gap:6px;margin-top:8px}
+.sliprow{display:grid;grid-template-columns:minmax(180px,1.2fr) 2fr 40px auto;gap:12px;align-items:center;font-size:14px}
+.sliprow small{color:var(--desk-muted);font-size:12px}
+.sliprow .bar{height:6px;background:var(--chip);border-radius:3px;overflow:hidden}
+.sliprow .bar i{display:block;height:100%;background:var(--pencil);border-radius:3px}
+.sliprow .num{text-align:right;font-variant-numeric:tabular-nums}

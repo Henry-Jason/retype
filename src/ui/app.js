@@ -12,7 +12,7 @@ import { encodeChallenge, decodeChallenge, dailySeed, compare, DAILY } from "../
 import { record, emptyState, loadProgress } from "../storage/progress-service.js";
 import { syncAccount, pushGalley, forgetAccount, clearAccount, ensureProfile, ensurePpBoard } from "../storage/account-sync.js";
 import { DEFAULTS, PRESETS, LIMITS, SLIDE, FS, FONTS, SETTINGS, saveSettings } from "./settings.js";
-import { playKey, playErr, playBell, playThunk } from "./sound.js";
+import { playKey, playErr, playBell, playThunk, playTick } from "./sound.js";
 import { renderChart, drawChart } from "./chart.js";
 import { drawCard, downloadCard, drawRankCard } from "./share.js";
 import { renderStats, bestLabel } from "./stats.js";
@@ -23,7 +23,12 @@ import { headline, featById } from "../core/feats.js";
 import { cleanName, fromCloud, defaultName } from "../core/sync.js";
 import { ROOM, QUICK, readCode, newCode, roomSettings, raceOpts, settingsLabel, nextHost, runReport, roundOver, standings, pickOpenRoom, lobbyEntry, ordinal as placeName } from "../core/room.js";
 import { renderRoom, standingsTable, lanesHtml } from "./race.js";
-import { GHOSTS, raceGhosts, withGhosts } from "../core/racers.js";
+import { GHOSTS, raceGhosts, withGhosts, ghostTrack } from "../core/racers.js";
+import { SLIPS, classify, slipProfile, slipDrill } from "../core/slips.js";
+import { rhythmScore, liveTimes, packedTimes, beatMs } from "../core/rhythm.js";
+import { SPRINT, phaseAt, splitPhases } from "../core/sprint.js";
+import { LADDER, newLadder, nextRound, mark as ladderMark, ladderDone } from "../core/ladder.js";
+import { coachNote } from "../core/coach.js";
 import { ROWS as CASE_ROWS, rowsDone, rarity } from "../core/typecase.js";
 import { recordRace } from "../core/races.js";
 import { addFeats } from "../core/feats.js";
@@ -348,17 +353,36 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       q.appendChild(f);
     } else if (tab === "drill") {
       const drillSet = (ch) => { Object.assign(cfg, ch); saveSettings(cfg); newTest({ kind: "drill" }); };
+      const kind = test.source.drill || cfg.drill;
       sep();
-      const len = group();
-      for (const v of PRESETS.drill) len.appendChild(btn(v, cfg.drillLen === v, () => drillSet({ drillLen: v })));
-      sep();
-      const f = group(); f.setAttribute("role", "group"); f.setAttribute("aria-label", "What to drill");
-      for (const [k, label, title] of [["both", "both", "Slips and slow words"], ["typos", "slips", "Words you mistype"], ["slow", "slow", "Words you type slower than usual"]]) {
-        const b = btn(label, cfg.drillFocus === k, () => drillSet({ drillFocus: k })); b.title = title; f.appendChild(b);
+      const kinds = group(); kinds.setAttribute("aria-label", "Which drill");
+      for (const [k, label, title] of [["weak", "weak words", "Your slow and mistyped words, turning up more often"], ["slips", "slip types", "Words aimed at the kind of slip you make most"], ["ladder", "ladder", "Each weak word goes once you've typed it cleanly three times running"], ["sprint", "sprints", `${SPRINT.on}s flat out, ${SPRINT.off}s easy, round after round`]]) {
+        const b = btn(label, kind === k, () => drillSet({ drill: k })); b.title = title; kinds.appendChild(b);
       }
       sep();
-      const sh = group(); sh.innerHTML = `<span class="lbl">share</span>`; sh.title = "How much of the galley is your weak words";
-      for (const v of [0.25, 0.4, 0.6]) sh.appendChild(btn(`${v * 100}%`, cfg.ratio === v, () => drillSet({ ratio: v })));
+      const focus = () => {
+        const f = group(); f.setAttribute("aria-label", "What to drill");
+        for (const [k, label, title] of [["both", "both", "Slips and slow words"], ["typos", "slips", "Words you mistype"], ["slow", "slow", "Words you type slower than usual"]]) {
+          const b = btn(label, cfg.drillFocus === k, () => drillSet({ drillFocus: k })); b.title = title; f.appendChild(b);
+        }
+      };
+      const length = () => { const len = group(); for (const v of PRESETS.drill) len.appendChild(btn(v, cfg.drillLen === v, () => drillSet({ drillLen: v }))); };
+      if (kind === "weak") {
+        length(); sep(); focus(); sep();
+        const sh = group(); sh.innerHTML = `<span class="lbl">share</span>`; sh.title = "How much of the galley is your weak words";
+        for (const v of [0.25, 0.4, 0.6]) sh.appendChild(btn(`${v * 100}%`, cfg.ratio === v, () => drillSet({ ratio: v })));
+      } else if (kind === "slips") {
+        length(); sep();
+        const now = test.source.slip;
+        select("Slip type", cfg.drillSlip, [["auto", `Your worst${cfg.drillSlip === "auto" && now ? ` (${SLIPS[now].short})` : ""}`], ...Object.entries(SLIPS).filter(([k]) => k !== "other").map(([k, v]) => [k, v.label[0].toUpperCase() + v.label.slice(1)])], (v) => drillSet({ drillSlip: v }));
+      } else if (kind === "ladder") {
+        const g = group(); g.innerHTML = `<span class="lbl">words</span>`;
+        for (const v of LADDER.sizes) g.appendChild(btn(v, cfg.ladderSize === v, () => drillSet({ ladderSize: v })));
+        sep(); focus();
+      } else if (kind === "sprint") {
+        const g = group(); g.innerHTML = `<span class="lbl">rounds</span>`;
+        for (const v of SPRINT.rounds) g.appendChild(btn(v, cfg.sprintRounds === v, () => drillSet({ sprintRounds: v })));
+      }
       // the ordinary words in between come from the word list chosen under Words and Time
     } else if (tab === "code") {
       sep();
@@ -575,15 +599,10 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   /* ---------- lifecycle ---------- */
   function focusInput() { if (!drawerOpen && test && !test.ended && statsView.hidden) input.focus(); }
   function newTest(source) {
-    clearInterval(ticker); clearTimeout(idleTimer); stopGhost(); stopRace(); closeCeremony?.();
+    clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer); stopGhost(); stopRace(); closeCeremony?.();
     document.body.classList.remove("ended", "typing-now", "quiet");
     doneBand.hidden = true;
-    // a drill: your worst words right now (weighted, so the worst come up most), the rest ordinary words.
-    // The words are kept on the source, so Esc gives the same galley; Tab and Next build it afresh.
-    if (source.kind === "drill" && !source.weak) {
-      source = { ...source, weak: drillPool(state.weak, { focus: cfg.drillFocus }), ratio: cfg.ratio, focus: cfg.drillFocus,
-        opts: { mode: "words", length: cfg.drillLen, list: cfg.list, punct: cfg.punct, nums: cfg.nums, sudden: false } };
-    }
+    if (source.kind === "drill" && !source.built) source = buildDrill(source);
     const code = source.kind === "code", practice = source.kind === "practice", quoteMode = source.kind === "quote" || (source.kind === "room" && source.opts?.mode === "quote");
     // survival is its own kind of run; a mixed galley started from it falls back to words
     const mode = cfg.mode === "survival" && source.kind !== "normal" ? "words" : cfg.mode;
@@ -593,17 +612,22 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const infinite = !code && !practice && !quoteMode && (o.mode === "time" || flow || survival);
     const seed = source.seed ?? randomSeed(), rand = mulberry32(seed);
     const genOpts = { rand, list: o.list, weak: source.weak || null, ratio: source.ratio || 0, punct: o.punct, nums: o.nums };
-    let targets, lineNo = null, snippet = null, lines = null;
+    let targets, lineNo = null, snippet = null, lines = null, ladder = null;
     if (code) {
       snippet = SNIPPETS[source.idx];
       lines = scriptLines(snippet.code, cfg.indent);
       const typable = lines.filter((l) => !l.blank);
       targets = typable.map((l) => l.target); lineNo = typable.map((l) => l.n);
-    } else if (practice) targets = source.words.slice();
+    } else if (practice || (source.kind === "drill" && source.drill === "slips")) targets = source.words.slice();
     else if (quoteMode) targets = quoteWords(source.quote.text);
     else if (survival) targets = nextBatch([], { rand, punct: o.punct, nums: o.nums });
+    else if (source.kind === "drill" && source.drill === "ladder" && source.words.length >= 3) { ladder = newLadder(source.words); targets = nextRound(ladder, rand); }
     else targets = genWords(infinite ? 80 : o.length, genOpts);
+    const sprint = source.kind === "drill" && source.drill === "sprint";
+    // the accuracy gate: solo galleys only, and not sprints, which are meant to be ragged at the edges
+    const gate = cfg.gate && !survival && !sprint && ["normal", "drill", "practice", "quote", "challenge", "code"].includes(source.kind) ? cfg.gate : 0;
     test = {
+      ladder, sprint: sprint ? { on: SPRINT.on, off: SPRINT.off, phase: null } : null, gate, gated: false, faded: false,
       source: { ...source, seed }, seed, rand, genOpts, targets, typed: targets.map(() => ""), werr: targets.map(() => 0),
       cur: 0, first: 0, committed: 0, infinite, flow, limit: o.mode === "time" && infinite ? o.length : null, opts: o,
       sudden: !!o.sudden && !code && !practice && !flow && !quoteMode && !survival, died: false, quote: quoteMode ? source.quote : null,
@@ -619,7 +643,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     stage.classList.toggle("galley", test.layout === "galley");
     stage.classList.toggle("page", test.layout === "page");
     stage.classList.toggle("code", code);
-    stage.classList.remove("heat1", "heat2", "heat3");
+    stage.classList.remove("heat1", "heat2", "heat3", "sprinting", "easing");
     if (!$("#pace")) stage.insertAdjacentHTML("beforeend", `<div id="pace" class="pace" aria-hidden="true"><i></i></div>`);
     document.documentElement.style.setProperty("--fs", FS[test.layout][cfg.size] + "px");
     wordEls = []; track.replaceChildren();
@@ -637,6 +661,26 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (source.kind === "room") setUpRace(source);
     else if (source.ghost) raceAgainst({ ...source.ghost, who: "your ghost" }); else wantBestGhost();
     focusInput();
+  }
+  // A drill, built from what you've typed so far. The words are kept on the source, so Esc gives
+  // the same galley; Tab and Next build it afresh. source.drill/slip override the bar's choice
+  // (the coach uses that). Kinds: weak words, slip types, the clean ladder, sprint intervals.
+  function buildDrill(source) {
+    const drill = source.drill || cfg.drill || "weak";
+    const opts = { mode: "words", length: cfg.drillLen, list: cfg.list, punct: cfg.punct, nums: cfg.nums, sudden: false };
+    if (drill === "slips") {
+      const profile = slipProfile(state.recent);
+      const type = source.slip || (cfg.drillSlip !== "auto" && SLIPS[cfg.drillSlip] ? cfg.drillSlip : profile.worst || "swap");
+      const d = slipDrill(type, profile, { rand: mulberry32(randomSeed()), list: cfg.list, n: cfg.drillLen });
+      return { kind: "drill", built: true, drill, slip: type, words: d.words, about: d.about, seen: profile.counts[type], galleys: profile.galleys, opts: { ...opts, punct: false, nums: false } };
+    }
+    if (drill === "ladder") {
+      const words = drillPool(state.weak, { focus: cfg.drillFocus, n: cfg.ladderSize }).map((x) => x.word);
+      return { kind: "drill", built: true, drill, words, focus: cfg.drillFocus, opts: { ...opts, length: 25, punct: false, nums: false } };
+    }
+    if (drill === "sprint") return { kind: "drill", built: true, drill, rounds: cfg.sprintRounds, opts: { ...opts, mode: "time", length: cfg.sprintRounds * (SPRINT.on + SPRINT.off) } };
+    // weak words: your worst right now (weighted, so the worst come up most), the rest ordinary words
+    return { kind: "drill", built: true, drill: "weak", weak: drillPool(state.weak, { focus: cfg.drillFocus }), ratio: cfg.ratio, focus: cfg.drillFocus, opts };
   }
   // Esc: the same galley again (same seed, so the same words)
   function restart() {
@@ -698,6 +742,22 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     }
     if (s.kind === "drill") {
       tag.hidden = false;
+      const gateBit = test.gate ? ` · gate ${test.gate}%` : "";
+      if (s.drill === "slips") {
+        tag.innerHTML = `<span>Slip drill · ${esc(SLIPS[s.slip].label)}: ${esc(s.about)}${s.seen ? ` · ${s.seen} in your last ${s.galleys} galleys` : ""}${gateBit}</span>`;
+        return;
+      }
+      if (s.drill === "ladder") {
+        const l = test.ladder;
+        tag.innerHTML = l
+          ? `<span>Clean ladder · <b>${l.left.length}</b> of ${l.left.length + l.retired.length} left · round ${l.round} · each goes after ${l.need} clean in a row${gateBit}</span>`
+          : `<span>Clean ladder · needs at least 3 weak ${s.focus === "both" ? "" : esc(DRILL_FOCUS[s.focus]) + " "}words to climb; you have ${s.words.length}. Here are ordinary words meanwhile.</span>`;
+        return;
+      }
+      if (s.drill === "sprint") {
+        tag.innerHTML = `<span>Sprint intervals · ${s.rounds} rounds of ${SPRINT.on}s flat out, ${SPRINT.off}s easy · <b id="sprintPhase">${test.startT == null ? "flat out from the first key" : ""}</b></span>`;
+        return;
+      }
       const n = s.weak.length;
       tag.innerHTML = n >= 3
         ? `<span>Drill · your ${n} worst ${esc(DRILL_FOCUS[s.focus] || DRILL_FOCUS.both)}, about ${Math.round(s.ratio * 100)}% of the galley${extra.length ? " · " + extra.join(" · ") : ""}</span>`
@@ -740,7 +800,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     el.title = pace === "ahead" ? "On course to beat your best" : pace === "behind" ? "Behind your best" : pace === "even" ? "Level with your best" : "";
   }
   function updateLive() {
-    updatePace();
+    updatePace(); sprintTick();
     if (test.race) sendRun();
     const acc = test.total ? (test.okKeys / test.total) * 100 : 100;
     liveAcc.textContent = (acc === 100 ? "100" : acc.toFixed(1)) + "%";
@@ -762,6 +822,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     } else if (test.infinite) {
       progLabel.textContent = "Seconds left";
       liveProg.textContent = clock(test.startT == null ? test.limit : Math.max(0, Math.ceil(test.limit - elapsed())));
+    } else if (test.ladder) {
+      progLabel.textContent = "Left";
+      liveProg.textContent = `${test.ladder.left.length}/${test.ladder.left.length + test.ladder.retired.length}`;
     } else {
       progLabel.textContent = test.code ? "Lines" : "Words";
       liveProg.textContent = `${test.cur}/${test.targets.length}`;
@@ -814,7 +877,15 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (instant) { el.style.transition = "none"; el.style.transform = tf; void el.offsetWidth; el.style.transition = ""; }
     else el.style.transform = tf;
   }
+  function lookahead() {
+    const n = test.code || test.ended ? Infinity : cfg.lookahead === "all" ? Infinity : +cfg.lookahead;
+    if (n === Infinity && !test.faded) return;
+    test.faded = n !== Infinity;
+    const to = n === Infinity ? wordEls.length - 1 : Math.min(wordEls.length - 1, test.cur + n + 80);
+    for (let i = n === Infinity ? 0 : Math.max(0, test.cur - 2); i <= to; i++) wordEls[i]?.classList.toggle("far", i > test.cur + n);
+  }
   function placeCaret(instant) {
+    lookahead();
     const L = cache[test.cur]; if (!L || !L.length) return;
     const p = test.typed[test.cur].length, last = L[L.length - 1], at = p < L.length ? L[p] : null;
     const x = at ? at.l : last.l + last.w;
@@ -1227,6 +1298,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     return r;
   }
   function wantBestGhost() {
+    // the pacer: a steady caret at your target pace (not in races or survival, which have their own)
+    if (cfg.ghost === "pacer") {
+      if (test.race || test.survival || test.source.kind === "dsurv") return;
+      const { tl } = ghostTrack({ pace: true, wpm: cfg.pace });
+      raceAgainst({ tl, carry: true, who: `pacer ${cfg.pace}`, label: `vs pacer ${cfg.pace}` });
+      return;
+    }
     if (cfg.ghost !== "best") return;
     const key = bestGhostKey(), best = key && state.bests[key];
     if (!best?.id) return;
@@ -1234,14 +1312,14 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     loadRun(best.id).then((r) => { if (r && test === t && !t.ended) raceAgainst({ keys: r.keys, targets: r.targets, who: "your best" }); });
   }
   function raceAgainst(g) {
-    const same = g.targets.slice(0, test.targets.length).every((x, i) => x === test.targets[i]);
-    const tl = ghostTimeline(g.keys, g.targets);
+    const same = !g.tl && g.targets.slice(0, test.targets.length).every((x, i) => x === test.targets[i]);
+    const tl = g.tl || ghostTimeline(g.keys, g.targets);
     // a ghost that finished different words keeps going at its pace; one on these words stops where it stopped
-    test.racer = { tl, who: g.who, words: g.words ?? null, same, carry: !same && tl.reach >= tl.total, lead: 0, shown: 0 };
+    test.racer = { tl, who: g.who, words: g.words ?? null, same, carry: g.carry ?? (!same && tl.reach >= tl.total), lead: 0, shown: 0 };
     ghostEl.dataset.who = g.who; ghostEl.classList.remove("done"); ghostEl.hidden = true;
     track.appendChild(ghostEl);
     ghostStat.hidden = false; liveGhost.textContent = "level"; liveGhost.className = "";
-    $("#ghostLabel").textContent = g.who === "your best" ? "vs your best" : "vs your ghost";
+    $("#ghostLabel").textContent = g.label || (g.who === "your best" ? "vs your best" : "vs your ghost");
     ghostFrame();
   }
   function ghostChars(ms) {
@@ -1301,6 +1379,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
 
   /* ---------- timing ---------- */
   const now = () => performance.now();
+  let metro = null;
   function elapsed(at) {
     if (test.startT == null) return 0;
     const t = at ?? now();
@@ -1311,6 +1390,10 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     let dt = null;
     if (test.startT == null) {
       test.startT = t;
+      if (cfg.metronome && !test.race) {
+        clearInterval(metro);
+        metro = setInterval(() => { if (!test.ended && test.pauseStart == null) playTick(); }, beatMs(cfg.pace));
+      }
       if (test.infinite) ticker = setInterval(() => { updateLive(); if (test.limit && elapsed() >= test.limit) finish(); if (test.survival) checkFloor(); }, 100);
     } else if (!test.gap && test.lastT != null) { dt = t - test.lastT; if (dt > 2000) dt = null; }
     test.lastT = t; test.gap = false;
@@ -1375,7 +1458,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     placeCaret(); updateLive();
     if (!ok && test.sudden) { test.died = true; finish(t); return; }
     if (!ok && test.survival) { hit("miss", t, w); if (test.ended) return; }
-    if (!test.infinite && w === test.targets.length - 1 && test.typed[w] === tgt) { commitWord(w); finish(t); }
+    if (!test.infinite && !test.ladder && w === test.targets.length - 1 && test.typed[w] === tgt) { commitWord(w); finish(t); }
   }
   function space(t) {
     const w = test.cur, typed = test.typed[w], tgt = test.targets[w];
@@ -1392,12 +1475,44 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (test.survival && missed) { hit("miss", t, w); if (test.ended) return; }
     commitWord(w); playKey(cfg.sound);
     if (!ok && test.sudden) { test.died = true; finish(t); return; }
+    if (test.gate && test.total >= 50 && (test.okKeys / test.total) * 100 < test.gate) { test.died = true; test.gated = true; finish(t); return; }
+    if (test.ladder && ladderStep(w, t)) return;
     if (test.survival && afterWord(w, t)) return;
     if (!test.infinite && w === test.targets.length - 1) { finish(t); return; }
     test.cur++;
     ensureMore(); maybeShift(); placeCaret(); updateLive();
     if (test.survival) milestones();
   }
+  /* ---------- the clean ladder ---------- */
+  // After each word: a rung up, back to the bottom, or retired; at the end of a round, the next one.
+  function ladderStep(w, t) {
+    const word = test.targets[w], clean = test.typed[w] === word && !test.werr[w];
+    const res = ladderMark(test.ladder, word, clean);
+    if (res) wordEls[w].classList.add(res === "retired" ? "retired" : res === "up" ? "rung" : "slid");
+    if (res === "retired") playBell(cfg.bell);
+    if (w === test.targets.length - 1) {
+      const add = ladderDone(test.ladder) ? [] : nextRound(test.ladder, test.rand, word);
+      if (!add.length) { updateTag(); finish(t); return true; }
+      const start = test.targets.length;
+      test.targets.push(...add); test.typed.push(...add.map(() => "")); test.werr.push(...add.map(() => 0));
+      renderFrom(start); measure();
+    }
+    updateTag();
+    return false;
+  }
+  /* ---------- sprint intervals ---------- */
+  function sprintTick() {
+    const sp = test.sprint; if (!sp || test.startT == null || test.ended) return;
+    const p = phaseAt(elapsed(), sp);
+    if (p.kind !== sp.phase) {
+      if (sp.phase) playBell(cfg.bell);
+      sp.phase = p.kind;
+      stage.classList.toggle("sprinting", p.kind === "sprint"); stage.classList.toggle("easing", p.kind === "easy");
+    }
+    const el = $("#sprintPhase");
+    if (el) { el.textContent = `${p.kind === "sprint" ? "FLAT OUT" : "easy"} · ${Math.ceil(p.left)}s · round ${p.round}`; el.className = p.kind; }
+  }
+
   /* ---------- survival ---------- */
   // Reaching a new region, and passing your best run: a bell, and the label stamps itself.
   function milestones() {
@@ -1568,8 +1683,10 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   }
   async function finish(t) {
     if (test.ended) return;
-    test.ended = true; clearInterval(ticker); clearTimeout(idleTimer);
+    test.ended = true; clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer);
+    stage.classList.remove("sprinting", "easing");
     const secs = elapsed(t);
+    lookahead(); // unfade
     raceResult(secs);
     if (test.race) { clearTimeout(test.race.goTimer); clearInterval(test.race.ghostTick); }
     const r = analyse(test, secs);
@@ -1623,13 +1740,14 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const marks = test.corrections.length;
     let stamp;
     if (test.survival) stamp = { cls: test.died ? "" : " grade clean", big: String(n), small: test.died ? "words survived" : test.committed >= SURVIVAL.maxWords ? "the whole roll" : "words, still standing", aria: `Survived ${n} words` };
+    else if (test.gated) stamp = { cls: "", big: "Stopped", small: `under ${test.gate}%`, aria: `Stopped by the accuracy gate at ${test.gate}%` };
     else if (test.died) stamp = { cls: "", big: "Spiked", small: "one mistake", aria: "Spiked: sudden death ended on a mistake" };
     else {
       const g = grade(r.acc);
       stamp = { cls: " grade" + (g === "SS" ? " clean" : ""), big: g, small: clean ? "perfect · no corrections" : `${r.acc.toFixed(1)}% accurate`, aria: `Grade ${g}, ${r.acc.toFixed(1)}% accuracy` };
     }
     const lostBits = test.survival ? [test.lost.miss ? `${test.lost.miss} ${test.lost.miss === 1 ? "word" : "words"} wrong` : "", test.lost.slow ? `${test.lost.slow} too slow` : "", test.regained ? `${test.regained} regained` : ""].filter(Boolean).join(", ") : "";
-    const sub = test.survival && test.race && !test.died ? "Last one standing: everyone else was out."
+    let sub = test.survival && test.race && !test.died ? "Last one standing: everyone else was out."
       : test.survival
       ? (test.died ? `Out of lives on word ${n + 1}${lostBits ? `: ${lostBits}` : ""}.${test.ghost != null && n < test.ghost ? ` ${test.ghost - n} short of your best (${test.ghost}).` : ""}` : test.committed >= SURVIVAL.maxWords ? `The roll ran out at ${n} words with ${test.lives} ${test.lives === 1 ? "life" : "lives"} left. Nothing more to type.` : `Stopped with ${test.lives} ${test.lives === 1 ? "life" : "lives"} left${lostBits ? ` (${lostBits})` : ""}.`)
       : test.died ? `Sudden death: out on word ${n}.` : clean ? "Not a mark on it." : `${marks} ${marks === 1 ? "correction" : "corrections"} marked · best clean streak ${r.best}`;
@@ -1641,6 +1759,11 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const levelUp = change && change.levelAfter.level > change.levelBefore.level;
     if (change?.xp) badges += `<span class="xp" title="${esc((change.xpParts || []).map(([l, x]) => `${l} ${x}`).join(" · "))}">+${change.xp} XP</span>`;
     if (levelUp) badges += `<span class="pb">Level ${change.levelAfter.level}</span>`;
+    if (test.gated) sub = `Accuracy gate: down to ${r.acc.toFixed(1)}% at word ${n}, under your ${test.gate}%. Esc for the same words again, Tab for fresh ones.`;
+    else if (test.ladder) {
+      const l = test.ladder;
+      sub = !l.left.length ? `Ladder cleared: all ${l.retired.length} words retired in ${l.round} rounds.` : `${l.retired.length} retired, ${l.left.length} still climbing after ${l.round} rounds (${l.left.map((x) => x.word).join(", ")}).`;
+    }
     let note = "", more = ""; // note: what matters now; more: tucked under Details
     if (change?.xpParts?.length > 1) more += `<div class="note">${esc(change.xpParts.map(([l, x]) => `${l} +${x}`).join(" · "))}</div>`;
     if (change?.isBest) toast(`New personal best · ${bestLabel(change.key)}: ${change.previous ? `${bestWas(change.previous)} → ` : ""}${test.survival ? `${n} words` : score(r.wpm, r.acc).toFixed(1)}`, "pb");
@@ -1707,6 +1830,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       markSeen("accHint");
       note += `<div class="note hint">Speed isn't everything here: score is wpm × accuracy². At 100% this galley would have scored ${Math.round(r.wpm)}; at ${r.acc.toFixed(1)}% it scored ${score(r.wpm, r.acc).toFixed(1)}. Slow down a touch and it goes up.</div>`;
     }
+    const coach = test.committed && !test.race ? coachFor(r, no) : null;
+    if (coach) note += `<div class="note coach"><b>Coach</b> ${esc(coach.text)} <button type="button" class="linkbtn" id="coachGo">${esc(coach.action.label)}</button></div>`;
     if (!test.committed) note = `<div class="note">Nothing finished, so this one wasn't saved.</div>`, more = "";
     if (test.race) badges += `<span class="rankup" id="racePlace">Waiting for the others…</span>`;
     const seal = clean && n >= 10 && !test.survival ? "Perfect" : test.survival && change?.isBest && n >= 10 ? "New best" : "";
@@ -1718,6 +1843,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         <details class="more" id="doneMore"${more ? "" : " hidden"}><summary>Details</summary><div class="morebody">${more}</div></details></div>
       <div class="stamps">${flourish}${seal ? `<div class="seal" aria-hidden="true"><span>${seal}</span></div>` : ""}<div class="stamp${stamp.cls}" role="img" aria-label="${esc(stamp.aria)}"><b>${stamp.big}</b><span>${stamp.small}</span></div></div>
     </div>`;
+    if (coach) $("#coachGo").onclick = () => runCoach(coach);
     doneBand.hidden = false;
     doneBand.classList.remove("slam"); void doneBand.offsetWidth; doneBand.classList.add("slam");
     setTimeout(() => playThunk(cfg.bell), 230);
@@ -1729,6 +1855,33 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   }
   // The Details box under the finish band, for notes that arrive later (boards, PP)
   function moreBox() { const d = $("#doneMore"); if (!d) return null; d.hidden = false; return d.querySelector(".morebody"); }
+  // The coach speaks at most every third galley, and doesn't repeat a note within ten.
+  function coachFor(r, no) {
+    let log = { last: -Infinity, ids: {} };
+    try { log = { ...log, ...JSON.parse(localStorage.getItem("retype-coach") || "{}") }; } catch { /* fine */ }
+    if (no - log.last < 3) return null;
+    const skip = Object.entries(log.ids).filter(([, at]) => no - at < 10).map(([id]) => id);
+    const c = coachNote({
+      recent: state.recent, slips: slipProfile(state.recent), last: r, cfg, skip,
+      rhythms: state.recent.slice(0, 5).map((x) => rhythmScore(packedTimes(x.keys))),
+      weakCount: drillPool(state.weak).length
+    });
+    if (!c) return null;
+    log.last = no; log.ids[c.id] = no;
+    try { localStorage.setItem("retype-coach", JSON.stringify(log)); } catch { /* fine */ }
+    return c;
+  }
+  function runCoach(c) {
+    const a = c.action;
+    if (a.set) {
+      Object.assign(cfg, a.set); saveSettings(cfg); applyDisplay();
+      toast(a.set.gate ? `Accuracy gate on at ${a.set.gate}%.` : a.set.ghost === "pacer" ? `Pacer on at ${a.set.pace} wpm.` : a.set.metronome ? `Metronome on at ${a.set.pace} wpm.` : a.set.lookahead ? `Look-ahead set to ${a.set.lookahead} words.` : "Done.");
+      nextFromResults();
+    } else if (a.drill) {
+      cfg.drill = a.drill.drill; saveSettings(cfg);
+      newTest({ kind: "drill", ...a.drill });
+    }
+  }
   const seen = (k) => { try { return !!localStorage.getItem("retype-seen-" + k); } catch { return true; } };
   const markSeen = (k) => { try { localStorage.setItem("retype-seen-" + k, "1"); } catch { /* fine */ } };
   // A small mark of approval on a perfect galley, a different one each time (chosen by the galley)
@@ -1811,6 +1964,27 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       (p) => `<div class="row"><span class="wd">${esc(p.bg[0])} → ${esc(p.bg[1])}</span><span class="e ${p.errs ? "" : "zero"}">${p.errs}</span><span class="n">${p.med != null ? Math.round(p.med) + "ms" : "–"}</span><span class="bar"><i style="width:${(p.score / maxP) * 100}%"></i></span></div>`)
       || `<div class="empty">Not enough letter pairs yet.</div>`;
     const drill = pairDrill(r.pairs.map((p) => p.bg), { rand: mulberry32(randomSeed()), list: cfg.list === "200" ? "1k" : cfg.list });
+    // rhythm, hesitations, slip types, and the sprint split
+    const rh = rhythmScore(liveTimes(test.keys));
+    const slipsNow = classify(test.keys, test.targets);
+    const slipCount = {}; for (const x of slipsNow) slipCount[x.type] = (slipCount[x.type] || 0) + 1;
+    const slipRows = Object.entries(slipCount).sort((a, b) => b[1] - a[1]);
+    const maxS = Math.max(1, ...slipRows.map(([, n]) => n));
+    const slipPanel = `<div class="panel"><h2>Slip types</h2><p>What kind of mistake each one was (the first wrong key of each run).</p>${slipRows.length
+      ? `<div class="row head"><span>slip</span><span>n</span><span></span><span></span></div>` + slipRows.map(([t, n]) => `<div class="row"><span class="wd">${esc(SLIPS[t].label)}</span><span class="e">${n}</span><span class="n"></span><span class="bar"><i style="width:${(n / maxS) * 100}%"></i></span></div>`).join("")
+        + (slipRows[0][0] !== "other" ? `<button type="button" class="linkbtn" id="btnSlipDrill" data-slip="${slipRows[0][0]}">Drill ${esc(SLIPS[slipRows[0][0]].label)}</button>` : "")
+      : `<div class="empty">No slips to sort.</div>`}</div>`;
+    const h = r.hesitation, maxH = Math.max(1, ...r.hesitations.map((x) => x.ms));
+    const hesPanel = `<div class="panel"><h2>Hesitations</h2><p>Pauses before a word's first letter, over ${Math.round(h.bar)}ms. That's usually reading time, not finger time.</p>${r.hesitations.length
+      ? `<div class="row head"><span>before</span><span></span><span>pause</span><span></span></div>` + r.hesitations.map((x) => `<div class="row"><span class="wd">${esc(x.word)}</span><span class="e zero"></span><span class="n">${Math.round(x.ms)}ms</span><span class="bar"><i style="width:${(x.ms / maxH) * 100}%"></i></span></div>`).join("")
+        + `<div class="sub">${h.count} of ${h.of} words, about ${h.lost.toFixed(1)}s in all.${cfg.lookahead === "all" && h.count >= 3 ? ` <button type="button" class="linkbtn" id="btnLookahead">Try look-ahead at 3 words</button>` : ""}</div>`
+      : `<div class="empty">No stalls between words.</div>`}</div>`;
+    const sp = test.sprint ? splitPhases(test.keys, test.targets, test.typed, r.secs, test.sprint) : null;
+    const fmtW = (x) => (x.wpm == null ? "–" : Math.round(x.wpm)), fmtA = (x) => (x.acc == null ? "–" : x.acc.toFixed(1) + "%");
+    const sprintPanel = sp ? `<div class="panel"><h2>Sprints and easy stretches</h2><p>${sp.sprint.wpm != null && sp.easy.wpm ? `Flat out you were ${Math.round(((sp.sprint.wpm / sp.easy.wpm) - 1) * 100)}% quicker than easy${sp.sprint.acc != null && sp.easy.acc != null ? (Math.abs(sp.easy.acc - sp.sprint.acc) < 0.05 ? ", with no loss of accuracy" : `, at ${Math.abs(sp.easy.acc - sp.sprint.acc).toFixed(1)} points ${sp.easy.acc > sp.sprint.acc ? "less" : "more"} accuracy`) : ""}.` : "How the two kinds of stretch compared."}</p>
+      <div class="row head"><span></span><span></span><span>wpm</span><span>accuracy</span></div>
+      <div class="row"><span class="wd">flat out</span><span></span><span class="n">${fmtW(sp.sprint)}</span><span class="n">${fmtA(sp.sprint)}</span></div>
+      <div class="row"><span class="wd">easy</span><span></span><span class="n">${fmtW(sp.easy)}</span><span class="n">${fmtA(sp.easy)}</span></div></div>` : "";
     const modeLabel = cfg.mode === "words" ? `${cfg.words}-word` : cfg.mode === "time" ? `${cfg.time}-second` : cfg.mode === "survival" ? `${cfg.words}-word` : "flow";
     const q = test.quote;
     const canReport = q && q.community && !shared.has(q.id);
@@ -1831,11 +2005,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       <div class="sheet">
         ${test.race ? `<div class="panel"><h2>Race ${test.race.round} · room ${esc(test.race.code)}</h2><div id="raceTable"></div></div>` : ""}
         ${quotePanel}
-        ${statBlock(r, `<div class="stat"><label>Best streak</label><b>${r.best}</b></div><div class="stat"><label>Fixes</label><b>${r.corrections}</b></div>`)}
+        ${statBlock(r, `<div class="stat"><label>Best streak</label><b>${r.best}</b></div><div class="stat"><label>Fixes</label><b>${r.corrections}</b></div><div class="stat" title="How even your typing was, second by second, 0 to 100"><label>Rhythm</label><b>${rh == null ? "–" : Math.round(rh)}</b></div>`)}
+        ${sprintPanel ? `<div class="panels">${sprintPanel}</div>` : ""}
         <div class="panels">
           <div class="panel"><h2>Weak words</h2><p>Errors, plus how much slower than your median you typed them.</p>${weakRows}</div>
           <div class="panel"><h2>Slow letter pairs</h2><p>Time from one letter to the next. Your median is ${Math.round(r.globalMed)}ms a key.</p>${pairRows}</div>
         </div>
+        <div class="panels">${slipPanel}${hesPanel}</div>
       </div>
       <div class="cards">
         <div class="card"><h3>Practise weak words</h3><p>A short galley of only this galley's flagged words, three of each.</p>
@@ -1850,7 +2026,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       <div class="foot">${r.keys} keystrokes timed. Latencies after a pause, a correction or a gap over 2s are left out.</div>`;
     drawResultChart(r);
     $("#btnPractice").onclick = () => newTest({ kind: "practice", words: shuffleSpread(r.weak.flatMap((w) => [w.word, w.word, w.word]), mulberry32(randomSeed())), label: `Practice · ${r.weak.length} weak words ×3` });
-    $("#btnMix")?.addEventListener("click", () => newTest({ kind: "drill" }));
+    $("#btnMix")?.addEventListener("click", () => { cfg.drill = "weak"; saveSettings(cfg); newTest({ kind: "drill" }); });
+    $("#btnSlipDrill")?.addEventListener("click", (e) => { cfg.drill = "slips"; saveSettings(cfg); newTest({ kind: "drill", drill: "slips", slip: e.currentTarget.dataset.slip }); });
+    $("#btnLookahead")?.addEventListener("click", (e) => { cfg.lookahead = 3; saveSettings(cfg); e.currentTarget.replaceWith("Look-ahead set to 3 words (change it in Settings)."); });
     $("#btnDrill").onclick = () => { if (drill) newTest({ kind: "practice", words: drill.words, label: `Pair drill · ${drill.pairs.join(" ")}` }); };
     $("#btnNext")?.addEventListener("click", nextFromResults);
     $("#btnRoom")?.addEventListener("click", nextFromResults);
@@ -2051,7 +2229,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         onBack: () => { location.hash = ""; },
         onDaily: () => { location.hash = ""; newTest(dailySource()); },
         onPractice: (words) => { location.hash = ""; newTest({ kind: "practice", words: shuffleSpread(words.flatMap((w) => [w, w, w]), mulberry32(randomSeed())), label: `Practice · ${words.length} trouble words ×3` }); },
-        onDrill: () => { location.hash = ""; newTest({ kind: "drill" }); },
+        onDrill: () => { location.hash = ""; cfg.drill = "weak"; saveSettings(cfg); newTest({ kind: "drill" }); },
+        onSlipDrill: (slip) => { location.hash = ""; cfg.drill = "slips"; saveSettings(cfg); newTest({ kind: "drill", drill: "slips", slip }); },
         onReset: async () => {
           if (user && cloud) await clearAccount({ store, cloud, uid: user.uid });
           else await store.clear();
