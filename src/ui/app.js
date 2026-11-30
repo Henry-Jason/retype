@@ -50,7 +50,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   const stage = $("#stage"), track = $("#track"), tape = $(".tape"), pencil = $("#pencil"), input = $("#hidden"), tag = $("#tag");
   const during = $("#during"), after = $("#after"), receipt = $("#receipt"), corrList = $("#corr"), drawer = $("#drawer"), scrim = $("#scrim");
   const typingView = $("#typingView"), statsView = $("#statsView"), doneBand = $("#done");
-  const liveAcc = $("#liveAcc"), liveStreak = $("#liveStreak"), liveProg = $("#liveProg"), progLabel = $("#progLabel");
+  const liveWpm = $("#liveWpm"), liveAcc = $("#liveAcc"), liveStreak = $("#liveStreak"), liveProg = $("#liveProg"), progLabel = $("#progLabel");
 
   let state = progress;
   // accounts: cloud is the Firebase layer once loaded; user is who's signed in
@@ -635,7 +635,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       ghost: survival && source.kind === "normal" ? (state.bests[modeKey({ kind: "normal", mode: "survival", surv: o.surv, punct: o.punct, nums: o.nums })]?.words ?? null) : null, beatGhost: false,
       survival, lives: survival ? o.surv.lives : null, charged: new Set(), cleanRun: 0, commits: [], floorSince: 0, floorAt: 0, lost: { miss: 0, slow: 0 }, regained: 0,
       startT: null, pausedTotal: 0, pauseStart: null, lastT: null, gap: false, keys: [], ended: false,
-      total: 0, okKeys: 0, streak: 0, best: 0, corrections: [],
+      total: 0, okKeys: 0, okChars: 0, streak: 0, best: 0, corrections: [],
       code, snippet, lines, lineNo, tok: null, layout: code ? "page" : cfg.layout,
       racer: null, raceOut: null, starts: [0], lastResult: null
     };
@@ -645,6 +645,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     stage.classList.toggle("code", code);
     stage.classList.remove("heat1", "heat2", "heat3", "sprinting", "easing");
     if (!$("#pace")) stage.insertAdjacentHTML("beforeend", `<div id="pace" class="pace" aria-hidden="true"><i></i></div>`);
+    if (!$("#paperStat")) stage.insertAdjacentHTML("beforeend", `<div id="paperStat" class="paperstat" aria-hidden="true"><b></b><span></span></div>`);
     document.documentElement.style.setProperty("--fs", FS[test.layout][cfg.size] + "px");
     wordEls = []; track.replaceChildren();
     if (test.layout === "page") track.appendChild(pencil); else stage.appendChild(pencil);
@@ -828,6 +829,19 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     } else {
       progLabel.textContent = test.code ? "Lines" : "Words";
       liveProg.textContent = `${test.cur}/${test.targets.length}`;
+    }
+    // live wpm: words typed right so far, over the time so far (the finish uses the full count)
+    const secs = elapsed();
+    const wpm = test.startT != null && secs >= 2 ? Math.round(test.okChars / 5 / (secs / 60)) : null;
+    liveWpm.textContent = wpm ?? "–";
+    // the same, written on the paper beside the pencil, where your eyes already are
+    const ps = $("#paperStat");
+    if (ps) {
+      ps.hidden = cfg.paperStats === "off";
+      const main = test.survival ? `${test.committed} words` : liveProg.textContent;
+      const late = test.limit && test.startT != null && test.limit - secs <= 5;
+      ps.firstChild.textContent = main; ps.firstChild.classList.toggle("late", !!late);
+      ps.lastChild.textContent = cfg.paperStats === "both" ? (wpm == null ? "" : `${wpm} wpm`) : "";
     }
   }
 
@@ -1570,6 +1584,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function commitWord(w) {
     const ok = test.typed[w] === test.targets[w];
     test.committed++;
+    if (ok) test.okChars += test.targets[w].length + 1;
     test.streak = ok ? test.streak + 1 : 0; test.best = Math.max(test.best, test.streak);
     const s = test.streak;
     stage.classList.toggle("heat1", s >= 25 && s < 50); stage.classList.toggle("heat2", s >= 50 && s < 100); stage.classList.toggle("heat3", s >= 100);

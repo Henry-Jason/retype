@@ -706,3 +706,14 @@ body.quiet header.wrap:hover{opacity:1}
 .sliprow .bar{height:6px;background:var(--chip);border-radius:3px;overflow:hidden}
 .sliprow .bar i{display:block;height:100%;background:var(--pencil);border-radius:3px}
 .sliprow .num{text-align:right;font-variant-numeric:tabular-nums}
+
+/* the time (or progress) and live wpm, written on the paper above the text */
+.paperstat{position:absolute;z-index:2;pointer-events:none;display:flex;align-items:baseline;gap:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.paperstat[hidden]{display:none}
+.paperstat b{font:700 calc(max(20px, var(--fs) * .6))/1 var(--type);color:var(--ink)}
+.paperstat b.late{color:var(--pencil)}
+.paperstat span{font:400 calc(max(14px, var(--fs) * .4))/1 var(--type);color:var(--ink-muted)}
+.galley .paperstat{top:calc(var(--fs) * .55);left:50%;transform:translateX(-50%)}
+.page .paperstat{top:calc(var(--fs) * .45);left:max(24px, calc((100% - 1132px) / 2))}
+.page:has(.paperstat:not([hidden])){padding-top:calc(var(--fs) * 1.4)}
+body.ended .paperstat{display:none}
