@@ -124,12 +124,14 @@ export function updateWeak(profile, words, at) {
 /**
  * The words a drill galley leans on, worst first, each with a weight (how much trouble it gives).
  * focus: "both" (slips and slowness), "typos" or "slow". Numbers aren't drilled.
+ * only: if given, a Set of the words allowed (the app passes the word lists, so names and odd
+ * words picked up from quotes stay out of drills).
  */
 export const DRILL_FOCUS = { both: "slips and slow words", typos: "slips", slow: "slow words" };
-export function drillPool(profile, { focus = "both", n = 20, min = 0.25 } = {}) {
+export function drillPool(profile, { focus = "both", n = 20, min = 0.25, only = null } = {}) {
   const part = focus === "typos" ? "typo" : focus === "slow" ? "slow" : "trouble";
   return Object.entries(profile || {})
-    .filter(([word, v]) => /[a-z]/i.test(word) && v[part] != null && v[part] >= min)
+    .filter(([word, v]) => /[a-z]/i.test(word) && (!only || only.has(word)) && v[part] != null && v[part] >= min)
     .sort((a, b) => b[1][part] - a[1][part])
     .slice(0, n)
     .map(([word, v]) => ({ word, w: v[part] }));

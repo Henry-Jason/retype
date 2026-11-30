@@ -2,6 +2,13 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.6.1", date: "2026-11-30", title: "Drills stick to real words",
+    changes: [
+      "Fixed: drills and the ladder picked up names and odd words from quotes. They now only use words from the word lists.",
+      "Choose which list the ladder takes its words from: top 200, 1,000, 5,000 or all of them."
+    ]
+  },
+  {
     version: "0.6.0", date: "2026-11-30", title: "Settings page",
     changes: [
       "Settings is a page of its own now, in sections, with a search bar (press / to search).",

@@ -379,7 +379,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       } else if (kind === "ladder") {
         const g = group(); g.innerHTML = `<span class="lbl">words</span>`;
         for (const v of LADDER.sizes) g.appendChild(btn(v, cfg.ladderSize === v, () => drillSet({ ladderSize: v })));
-        sep(); focus();
+        sep(); focus(); sep();
+        select("Ladder words from", cfg.ladderList, [["200", "From top 200"], ["1k", "From top 1,000"], ["5k", "From top 5,000"], ["10k", "From all lists"]], (v) => drillSet({ ladderList: v }));
       } else if (kind === "sprint") {
         const g = group(); g.innerHTML = `<span class="lbl">rounds</span>`;
         for (const v of SPRINT.rounds) g.appendChild(btn(v, cfg.sprintRounds === v, () => drillSet({ sprintRounds: v })));
@@ -726,6 +727,10 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   // A drill, built from what you've typed so far. The words are kept on the source, so Esc gives
   // the same galley; Tab and Next build it afresh. source.drill/slip override the bar's choice
   // (the coach uses that). Kinds: weak words, slip types, the clean ladder, sprint intervals.
+  // drills only use words from the word lists (the top 10,000), never names or odd words from quotes or code
+  // (the ladder can be narrowed to one list; "all" is the top 10,000, which holds every list)
+  const drillSets = {};
+  const drillWords = (list = "10k") => (drillSets[list] ||= new Set((LISTS[list] || LISTS["10k"]).words));
   function buildDrill(source) {
     const drill = source.drill || cfg.drill || "weak";
     const opts = { mode: "words", length: cfg.drillLen, list: cfg.list, punct: cfg.punct, nums: cfg.nums, sudden: false };
@@ -736,12 +741,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       return { kind: "drill", built: true, drill, slip: type, words: d.words, about: d.about, seen: profile.counts[type], galleys: profile.galleys, opts: { ...opts, punct: false, nums: false } };
     }
     if (drill === "ladder") {
-      const words = drillPool(state.weak, { focus: cfg.drillFocus, n: cfg.ladderSize }).map((x) => x.word);
-      return { kind: "drill", built: true, drill, words, focus: cfg.drillFocus, opts: { ...opts, length: 25, punct: false, nums: false } };
+      const words = drillPool(state.weak, { focus: cfg.drillFocus, n: cfg.ladderSize, only: drillWords(cfg.ladderList) }).map((x) => x.word);
+      return { kind: "drill", built: true, drill, words, focus: cfg.drillFocus, from: cfg.ladderList, opts: { ...opts, length: 25, punct: false, nums: false } };
     }
     if (drill === "sprint") return { kind: "drill", built: true, drill, rounds: cfg.sprintRounds, opts: { ...opts, mode: "time", length: cfg.sprintRounds * (SPRINT.on + SPRINT.off) } };
     // weak words: your worst right now (weighted, so the worst come up most), the rest ordinary words
-    return { kind: "drill", built: true, drill: "weak", weak: drillPool(state.weak, { focus: cfg.drillFocus }), ratio: cfg.ratio, focus: cfg.drillFocus, opts };
+    return { kind: "drill", built: true, drill: "weak", weak: drillPool(state.weak, { focus: cfg.drillFocus, only: drillWords() }), ratio: cfg.ratio, focus: cfg.drillFocus, opts };
   }
   // Esc: the same galley again (same seed, so the same words)
   function restart() {
@@ -812,7 +817,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         const l = test.ladder;
         tag.innerHTML = l
           ? `<span>Clean ladder · <b>${l.left.length}</b> of ${l.left.length + l.retired.length} left · round ${l.round} · each goes after ${l.need} clean in a row${gateBit}</span>`
-          : `<span>Clean ladder · needs at least 3 weak ${s.focus === "both" ? "" : esc(DRILL_FOCUS[s.focus]) + " "}words to climb; you have ${s.words.length}. Here are ordinary words meanwhile.</span>`;
+          : `<span>Clean ladder · needs at least 3 weak ${s.focus === "both" ? "" : esc(DRILL_FOCUS[s.focus]) + " "}words${s.from && s.from !== "10k" ? ` from the ${esc(LISTS[s.from].label.toLowerCase())}` : ""} to climb; you have ${s.words.length}. Here are ordinary words meanwhile.</span>`;
         return;
       }
       if (s.drill === "sprint") {
@@ -1939,7 +1944,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const c = coachNote({
       recent: state.recent, slips: slipProfile(state.recent), last: r, cfg, skip,
       rhythms: state.recent.slice(0, 5).map((x) => rhythmScore(packedTimes(x.keys))),
-      weakCount: drillPool(state.weak).length
+      weakCount: drillPool(state.weak, { only: drillWords() }).length
     });
     if (!c) return null;
     log.last = no; log.ids[c.id] = no;

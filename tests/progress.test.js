@@ -147,3 +147,10 @@ describe("drill pool", () => {
     expect(drillPool(q, { focus: "typos" }).map((x) => x.word)).toEqual(["old"]);
   });
 });
+
+describe("drill pool word filter", () => {
+  it("keeps out words that aren't on the allowed list", () => {
+    const p = { the: { trouble: 1, typo: 1, slow: 0 }, gandalf: { trouble: 3, typo: 3, slow: 0 } };
+    expect(drillPool(p, { only: new Set(["the"]) }).map((x) => x.word)).toEqual(["the"]);
+  });
+});
