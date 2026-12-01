@@ -2,6 +2,14 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.6.2", date: "2026-12-01", title: "Sprints you can see coming",
+    changes: [
+      "Sprints are now marked in the text: the tinted words are flat out, the plain ones easy, and each stretch is labelled where it starts.",
+      "The paper warms during a sprint, and the readout by the pencil says which stretch you're in and how many words are left.",
+      "In the easy stretches, a faint pacer runs at your usual speed. Choose 8, 12 or 20 words a stretch."
+    ]
+  },
+  {
     version: "0.6.1", date: "2026-11-30", title: "Drills stick to real words",
     changes: [
       "Fixed: drills and the ladder picked up names and odd words from quotes. They now only use words from the word lists.",

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mulberry32 } from "../src/core/rng.js";
 import { classify, unpack, slipProfile, slipDrill, nextDoor } from "../src/core/slips.js";
 import { rhythmScore, packedTimes } from "../src/core/rhythm.js";
-import { phaseAt, splitPhases } from "../src/core/sprint.js";
+import { stretchOf, sprintWords, splitStretches } from "../src/core/sprint.js";
 import { newLadder, nextRound, mark, ladderDone, LADDER } from "../src/core/ladder.js";
 import { coachNote } from "../src/core/coach.js";
 import { analyse } from "../src/core/analysis.js";
@@ -71,20 +71,22 @@ describe("rhythm", () => {
 });
 
 describe("sprint intervals", () => {
-  it("knows the phase", () => {
-    expect(phaseAt(0)).toMatchObject({ kind: "sprint", left: 10, round: 1 });
-    expect(phaseAt(12)).toMatchObject({ kind: "easy", left: 8, round: 1 });
-    expect(phaseAt(20)).toMatchObject({ kind: "sprint", round: 2 });
+  it("knows the stretch, easy first", () => {
+    expect(stretchOf(0, 4)).toMatchObject({ kind: "easy", left: 4, round: 1, first: true });
+    expect(stretchOf(5, 4)).toMatchObject({ kind: "sprint", left: 3, round: 1, first: false });
+    expect(stretchOf(8, 4)).toMatchObject({ kind: "easy", round: 2, first: true });
+    expect(sprintWords(3, 12)).toBe(72);
   });
   it("splits speed and accuracy between sprints and easy stretches", () => {
+    // len 1: word 0 easy, word 1 sprint, word 2 easy
     const targets = ["abcd", "abcd", "abcd"], typed = ["abcd", "abcd", "abcx"];
-    const keys = [{ w: 0, ok: true, at: 1 }, { w: 0, space: true, ok: true, at: 2 }, { w: 1, space: true, ok: true, at: 5 },
-      { w: 2, ok: false, at: 14 }, { w: 2, space: true, ok: true, at: 15 }];
-    const s = splitPhases(keys, targets, typed, 20);
-    expect(s.sprint.wpm).toBeCloseTo(10 / 5 / (10 / 60));
+    const keys = [{ w: 0, ok: true, at: 1 }, { w: 0, space: true, ok: true, at: 2 }, { w: 1, ok: true, at: 2.5 }, { w: 1, space: true, ok: true, at: 3 },
+      { w: 2, ok: false, at: 4 }, { w: 2, space: true, ok: true, at: 5 }];
+    const s = splitStretches(keys, targets, typed, 1);
+    expect(s.sprint.wpm).toBeCloseTo(5 / 5 / (1 / 60));
     expect(s.sprint.acc).toBe(100);
-    expect(s.easy.wpm).toBe(0);
-    expect(s.easy.acc).toBe(50);
+    expect(s.easy.wpm).toBeCloseTo(5 / 5 / (4 / 60));
+    expect(s.easy.acc).toBe(75);
   });
 });
 

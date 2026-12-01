@@ -27,7 +27,7 @@ import { renderRoom, standingsTable, lanesHtml } from "./race.js";
 import { GHOSTS, raceGhosts, withGhosts, ghostTrack } from "../core/racers.js";
 import { SLIPS, classify, slipProfile, slipDrill } from "../core/slips.js";
 import { rhythmScore, liveTimes, packedTimes, beatMs } from "../core/rhythm.js";
-import { SPRINT, phaseAt, splitPhases } from "../core/sprint.js";
+import { SPRINT, stretchOf, sprintWords, splitStretches } from "../core/sprint.js";
 import { LADDER, newLadder, nextRound, mark as ladderMark, ladderDone } from "../core/ladder.js";
 import { coachNote } from "../core/coach.js";
 import { ROWS as CASE_ROWS, rowsDone, rarity } from "../core/typecase.js";
@@ -357,7 +357,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const kind = test.source.drill || cfg.drill;
       sep();
       const kinds = group(); kinds.setAttribute("aria-label", "Which drill");
-      for (const [k, label, title] of [["weak", "weak words", "Your slow and mistyped words, turning up more often"], ["slips", "slip types", "Words aimed at the kind of slip you make most"], ["ladder", "ladder", "Each weak word goes once you've typed it cleanly three times running"], ["sprint", "sprints", `${SPRINT.on}s flat out, ${SPRINT.off}s easy, round after round`]]) {
+      for (const [k, label, title] of [["weak", "weak words", "Your slow and mistyped words, turning up more often"], ["slips", "slip types", "Words aimed at the kind of slip you make most"], ["ladder", "ladder", "Each weak word goes once you've typed it cleanly three times running"], ["sprint", "sprints", "An easy stretch, then one flat out, round after round; the sprints are tinted in the text"]]) {
         const b = btn(label, kind === k, () => drillSet({ drill: k })); b.title = title; kinds.appendChild(b);
       }
       sep();
@@ -384,6 +384,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       } else if (kind === "sprint") {
         const g = group(); g.innerHTML = `<span class="lbl">rounds</span>`;
         for (const v of SPRINT.rounds) g.appendChild(btn(v, cfg.sprintRounds === v, () => drillSet({ sprintRounds: v })));
+        sep();
+        const l = group(); l.innerHTML = `<span class="lbl">stretch</span>`; l.title = "Words in each stretch";
+        for (const v of SPRINT.lengths) l.appendChild(btn(v, cfg.sprintLen === v, () => drillSet({ sprintLen: v })));
+        sep();
+        const pc = btn("easy pacer", !!cfg.sprintPacer, () => drillSet({ sprintPacer: !cfg.sprintPacer }));
+        pc.title = "In the easy stretches, a faint caret at your usual pace to keep level with"; group().appendChild(pc);
       }
       // the ordinary words in between come from the word list chosen under Words and Time
     } else if (tab === "code") {
@@ -688,7 +694,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     // the accuracy gate: solo galleys only, and not sprints, which are meant to be ragged at the edges
     const gate = cfg.gate && !survival && !sprint && ["normal", "drill", "practice", "quote", "challenge", "code"].includes(source.kind) ? cfg.gate : 0;
     test = {
-      ladder, sprint: sprint ? { on: SPRINT.on, off: SPRINT.off, phase: null } : null, gate, gated: false, faded: false,
+      ladder, sprint: sprint ? { len: source.len, pace: source.pace, pacer: source.pacer, kind: null, pacing: null } : null, gate, gated: false, faded: false,
       source: { ...source, seed }, seed, rand, genOpts, targets, typed: targets.map(() => ""), werr: targets.map(() => 0),
       cur: 0, first: 0, committed: 0, infinite, flow, limit: o.mode === "time" && infinite ? o.length : null, opts: o,
       sudden: !!o.sudden && !code && !practice && !flow && !quoteMode && !survival, died: false, quote: quoteMode ? source.quote : null,
@@ -704,7 +710,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     stage.classList.toggle("galley", test.layout === "galley");
     stage.classList.toggle("page", test.layout === "page");
     stage.classList.toggle("code", code);
-    stage.classList.remove("heat1", "heat2", "heat3", "sprinting", "easing");
+    stage.classList.remove("heat1", "heat2", "heat3", "sprinting");
     if (!$("#pace")) stage.insertAdjacentHTML("beforeend", `<div id="pace" class="pace" aria-hidden="true"><i></i></div>`);
     if (!$("#paperStat")) stage.insertAdjacentHTML("beforeend", `<div id="paperStat" class="paperstat" aria-hidden="true"><b></b><span></span></div>`);
     document.documentElement.style.setProperty("--fs", FS[test.layout][cfg.size] + "px");
@@ -744,7 +750,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const words = drillPool(state.weak, { focus: cfg.drillFocus, n: cfg.ladderSize, only: drillWords(cfg.ladderList) }).map((x) => x.word);
       return { kind: "drill", built: true, drill, words, focus: cfg.drillFocus, from: cfg.ladderList, opts: { ...opts, length: 25, punct: false, nums: false } };
     }
-    if (drill === "sprint") return { kind: "drill", built: true, drill, rounds: cfg.sprintRounds, opts: { ...opts, mode: "time", length: cfg.sprintRounds * (SPRINT.on + SPRINT.off) } };
+    if (drill === "sprint") {
+      // the easy pace: your usual speed lately (ordinary galleys of 15+ words), or the target pace
+      const usual = state.recent.filter((r) => (r.mode === "words" || r.mode === "time") && r.kind !== "drill" && (r.wordsDone || 0) >= 15).slice(0, 10);
+      const pace = usual.length >= 3 ? Math.round(usual.reduce((t, r) => t + r.wpm, 0) / usual.length) : cfg.pace;
+      return { kind: "drill", built: true, drill, rounds: cfg.sprintRounds, len: cfg.sprintLen, pace, pacer: !!cfg.sprintPacer,
+        opts: { ...opts, mode: "words", length: sprintWords(cfg.sprintRounds, cfg.sprintLen) } };
+    }
     // weak words: your worst right now (weighted, so the worst come up most), the rest ordinary words
     return { kind: "drill", built: true, drill: "weak", weak: drillPool(state.weak, { focus: cfg.drillFocus, only: drillWords() }), ratio: cfg.ratio, focus: cfg.drillFocus, opts };
   }
@@ -821,7 +833,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         return;
       }
       if (s.drill === "sprint") {
-        tag.innerHTML = `<span>Sprint intervals · ${s.rounds} rounds of ${SPRINT.on}s flat out, ${SPRINT.off}s easy · <b id="sprintPhase">${test.startT == null ? "flat out from the first key" : ""}</b></span>`;
+        tag.innerHTML = `<span>Sprint intervals · ${s.rounds} rounds of ${s.len} words easy, then ${s.len} flat out. The tinted words are the sprints${s.pacer ? `; in the easy stretches, keep level with the pacer at ${s.pace} wpm` : ""}.</span>`;
         return;
       }
       const n = s.weak.length;
@@ -903,7 +915,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const ps = $("#paperStat");
     if (ps) {
       ps.hidden = cfg.paperStats === "off";
-      const main = test.survival ? `${test.committed} words` : liveProg.textContent;
+      const st = test.sprint?.st;
+      const main = test.survival ? `${test.committed} words` : st ? `${st.kind === "sprint" ? "flat out" : "easy"} · ${st.left} ${st.left === 1 ? "word" : "words"}` : liveProg.textContent;
+      ps.firstChild.classList.toggle("sprint", st?.kind === "sprint");
       const late = test.limit && test.startT != null && test.limit - secs <= 5;
       ps.firstChild.textContent = main; ps.firstChild.classList.toggle("late", !!late);
       ps.lastChild.textContent = cfg.paperStats === "both" ? (wpm == null ? "" : `${wpm} wpm`) : "";
@@ -921,6 +935,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       for (const ch of test.targets[i]) { const s = document.createElement("span"); s.className = "l"; s.textContent = ch; el.appendChild(s); }
       // the labels live on the first letter (see styles.css)
       if (region) el.firstChild.dataset.region = region;
+      // sprints: the flat-out stretches are tinted, and each stretch is labelled where it starts
+      if (test.sprint) {
+        const st = stretchOf(i, test.sprint.len);
+        if (st.kind === "sprint") el.classList.add("sp");
+        if (st.first) { el.classList.add("rstart", st.kind === "sprint" ? "sp-go" : "sp-ease"); el.firstChild.dataset.region = st.kind === "sprint" ? `flat out · ${test.sprint.len}` : i ? "easy" : `easy · ${test.sprint.len}`; }
+      }
       if (test.ghost != null && i === test.ghost) el.firstChild.dataset.ghost = `your best · ${test.ghost}`;
       wordEls[i] = el; frag.appendChild(el);
     }
@@ -1359,7 +1379,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   const ghostRuns = new Map(); // result id → stored run, so a best is only fetched once
   let ghostRaf = null;
   const plain = (s) => { const { ghost, ...rest } = s; return rest; };
-  function stopGhost() { cancelAnimationFrame(ghostRaf); ghostRaf = null; ghostEl.remove(); ghostStat.hidden = true; }
+  function stopGhost() { cancelAnimationFrame(ghostRaf); ghostRaf = null; cancelAnimationFrame(pacerRaf); pacerRaf = null; ghostEl.remove(); ghostStat.hidden = true; }
   // The best to race: one of the same kind, for galleys that keep bests.
   function bestGhostKey() {
     const s = test.source, o = test.opts;
@@ -1379,7 +1399,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function wantBestGhost() {
     // the pacer: a steady caret at your target pace (not in races or survival, which have their own)
     if (cfg.ghost === "pacer") {
-      if (test.race || test.survival || test.source.kind === "dsurv") return;
+      if (test.race || test.survival || test.sprint || test.source.kind === "dsurv") return;
       const { tl } = ghostTrack({ pace: true, wpm: cfg.pace });
       raceAgainst({ tl, carry: true, who: `pacer ${cfg.pace}`, label: `vs pacer ${cfg.pace}` });
       return;
@@ -1580,16 +1600,38 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     return false;
   }
   /* ---------- sprint intervals ---------- */
+  // Driven by the word you're on: the paper tints for a sprint, a bell marks each change, and in
+  // the easy stretches a faint pacer runs from where you are at your usual speed.
+  let pacerRaf = null;
   function sprintTick() {
-    const sp = test.sprint; if (!sp || test.startT == null || test.ended) return;
-    const p = phaseAt(elapsed(), sp);
-    if (p.kind !== sp.phase) {
-      if (sp.phase) playBell(cfg.bell);
-      sp.phase = p.kind;
-      stage.classList.toggle("sprinting", p.kind === "sprint"); stage.classList.toggle("easing", p.kind === "easy");
+    const sp = test.sprint; if (!sp || test.ended) return;
+    const st = stretchOf(Math.min(test.cur, test.targets.length - 1), sp.len);
+    sp.st = st;
+    if (st.kind !== sp.kind || (st.kind === "easy" && sp.pacer && !sp.pacing && test.startT != null)) {
+      if (sp.kind && st.kind !== sp.kind && test.startT != null) playBell(cfg.bell);
+      sp.kind = st.kind;
+      stage.classList.toggle("sprinting", st.kind === "sprint");
+      stopPacer();
+      if (st.kind === "easy" && sp.pacer && test.startT != null) {
+        syncStarts();
+        const end = test.starts[Math.min(st.start + sp.len, test.targets.length)] - 1;
+        sp.pacing = { t0: elapsed() * 1000, c0: myChars(), end, perMs: (sp.pace * 5) / 60000 };
+        ghostEl.dataset.who = `easy · ${sp.pace} wpm`; ghostEl.classList.remove("done"); track.appendChild(ghostEl);
+        pacerFrame();
+      }
     }
-    const el = $("#sprintPhase");
-    if (el) { el.textContent = `${p.kind === "sprint" ? "FLAT OUT" : "easy"} · ${Math.ceil(p.left)}s · round ${p.round}`; el.className = p.kind; }
+  }
+  function pacerFrame() {
+    pacerRaf = null;
+    const p = test.sprint?.pacing; if (!p || test.ended) return;
+    const chars = Math.min(p.c0 + (elapsed() * 1000 - p.t0) * p.perMs, p.end);
+    caretAt(ghostEl, chars); ghostEl.classList.add("going"); ghostEl.classList.toggle("done", chars >= p.end);
+    pacerRaf = requestAnimationFrame(pacerFrame);
+  }
+  function stopPacer() {
+    cancelAnimationFrame(pacerRaf); pacerRaf = null;
+    if (test.sprint) test.sprint.pacing = null;
+    if (!test.racer) ghostEl.remove();
   }
 
   /* ---------- survival ---------- */
@@ -1764,7 +1806,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   async function finish(t) {
     if (test.ended) return;
     test.ended = true; clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer);
-    stage.classList.remove("sprinting", "easing");
+    stage.classList.remove("sprinting"); cancelAnimationFrame(pacerRaf); pacerRaf = null;
     const secs = elapsed(t);
     lookahead(); // unfade
     raceResult(secs);
@@ -2059,7 +2101,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       ? `<div class="row head"><span>before</span><span></span><span>pause</span><span></span></div>` + r.hesitations.map((x) => `<div class="row"><span class="wd">${esc(x.word)}</span><span class="e zero"></span><span class="n">${Math.round(x.ms)}ms</span><span class="bar"><i style="width:${(x.ms / maxH) * 100}%"></i></span></div>`).join("")
         + `<div class="sub">${h.count} of ${h.of} words, about ${h.lost.toFixed(1)}s in all.${cfg.lookahead === "all" && h.count >= 3 ? ` <button type="button" class="linkbtn" id="btnLookahead">Try look-ahead at 3 words</button>` : ""}</div>`
       : `<div class="empty">No stalls between words.</div>`}</div>`;
-    const sp = test.sprint ? splitPhases(test.keys, test.targets, test.typed, r.secs, test.sprint) : null;
+    const sp = test.sprint ? splitStretches(test.keys, test.targets, test.typed, test.sprint.len) : null;
     const fmtW = (x) => (x.wpm == null ? "–" : Math.round(x.wpm)), fmtA = (x) => (x.acc == null ? "–" : x.acc.toFixed(1) + "%");
     const sprintPanel = sp ? `<div class="panel"><h2>Sprints and easy stretches</h2><p>${sp.sprint.wpm != null && sp.easy.wpm ? `Flat out you were ${Math.round(((sp.sprint.wpm / sp.easy.wpm) - 1) * 100)}% quicker than easy${sp.sprint.acc != null && sp.easy.acc != null ? (Math.abs(sp.easy.acc - sp.sprint.acc) < 0.05 ? ", with no loss of accuracy" : `, at ${Math.abs(sp.easy.acc - sp.sprint.acc).toFixed(1)} points ${sp.easy.acc > sp.sprint.acc ? "less" : "more"} accuracy`) : ""}.` : "How the two kinds of stretch compared."}</p>
       <div class="row head"><span></span><span></span><span>wpm</span><span>accuracy</span></div>

@@ -2,7 +2,7 @@
 export const DEFAULTS = {
   mode: "words", words: 25, time: 30,
   layout: "galley", lines: 3, size: "m", font: "courier", slide: "smooth", theme: "system",
-  stop: "off", backspace: "on", sudden: false, ratio: 0.4, drillFocus: "both", drillLen: 50, drill: "weak", drillSlip: "auto", ladderSize: 10, ladderList: "10k", sprintRounds: 6,
+  stop: "off", backspace: "on", sudden: false, ratio: 0.4, drillFocus: "both", drillLen: 50, drill: "weak", drillSlip: "auto", ladderSize: 10, ladderList: "10k", sprintRounds: 3, sprintLen: 12, sprintPacer: true,
   pace: 60, paperStats: "both", metronome: false, gate: 0, lookahead: "all",
   list: "200", punct: false, nums: false,
   focus: false, live: true, paceLine: true, margin: true, roll: true, sound: "off", errSound: false, bell: true,
