@@ -263,7 +263,11 @@ export const clearOldRooms = onSchedule("every 6 hours", async () => {
   const old = await rooms.orderByChild("created").endAt(Date.now() - 86400000).limitToFirst(500).get();
   const gone = {};
   old.forEach((s) => { gone[s.key] = null; });
-  if (Object.keys(gone).length) await rooms.update(gone);
+  if (Object.keys(gone).length) {
+    await rooms.update(gone);
+    // the duos' keystrokes for those rooms go with them
+    await getDatabase(undefined, ROOMS_DB).ref("relays").update(gone);
+  }
   // and lobby entries for public rooms nobody has touched in an hour
   const lobby = getDatabase(undefined, ROOMS_DB).ref("lobby");
   const stale = await lobby.orderByChild("at").endAt(Date.now() - 3600000).limitToFirst(500).get();

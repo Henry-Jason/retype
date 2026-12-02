@@ -64,6 +64,8 @@ export const FEATS = [
   { id: "blind", head: "Blind galley comes back clean", dek: "Typed in the dark; not a mark on it when the lights came on.", hint: "A clean galley of 25+ words under Blind.", check: (r) => has(r, "blind") && r.clean && big(r, 25) && toEnd(r) },
   { id: "combo", head: "'{d}' filed without incident", dek: "A named combination of modifiers, seen through to the end.", hint: "Finish a galley of 25+ words under a named combo (Hot Metal, Deadline Day, Graveyard Shift, Ghost Writer).", check: (r) => { const c = comboOf(r.mods || []); return c && !r.forfeit && big(r, 25) && toEnd(r) ? c.name : false; } },
   { id: "hotmetal", head: "Hot Metal: perfect galley set blind, with no way back", dek: "No backspace, no feedback, no way out, and not a mark on it.", hint: "An SS galley of 25+ words under Hot Metal (No backspace, Blind and Lockout).", check: (r) => has(r, "nobs", "blind", "lockout") && r.acc >= 100 - 1e-9 && big(r, 25) && toEnd(r) },
+  { id: "duo", head: "Two typists, one galley, no fistfight", dek: "A relay, handed over and finished.", hint: "Finish a duos galley of 25+ words.", check: (r) => r.kind === "duo" && big(r, 25) },
+  { id: "duoClean", head: "Relay team hands over without a single slip", dek: "Nobody dropped it.", hint: "A clean duos galley of 25+ words: no mistakes from either of you.", check: (r) => r.kind === "duo" && r.clean && big(r, 25) },
   { id: "editor", head: "Editor's chair claimed", dek: "The corner office awaits.", hint: "Reach the rank of Editor.", check: (r, c) => c.rankIndex >= 8 }
 ];
 const BY_ID = new Map(FEATS.map((f) => [f.id, f]));

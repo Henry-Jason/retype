@@ -91,4 +91,21 @@ describe("rooms", () => {
     await assertFails(remove(ref(db("ben"), "rooms/KXQ7P")));
     await assertSucceeds(remove(ref(db("ana"), "rooms/KXQ7P")));
   });
+  it("duos: the host pairs players; only a team's two can send its keys, each as their own seat", async () => {
+    await made();
+    await assertSucceeds(set(ref(db("cat"), "rooms/KXQ7P/players/cat"), me("Cat")));
+    await assertSucceeds(set(ref(db("ana"), "rooms/KXQ7P/settings"), { ...settings, relay: "time", turn: 10 }));
+    await assertFails(set(ref(db("ana"), "rooms/KXQ7P/settings"), { ...settings, relay: "time", turn: 7 }));
+    await assertSucceeds(update(ref(db("ana"), "rooms/KXQ7P"), { round: 1, state: "race", "teams/1": { t1: ["ana", "ben"], t2: ["cat"] } }));
+    await assertFails(set(ref(db("ben"), "rooms/KXQ7P/teams/1"), { t1: ["ben", "cat"] })); // host only
+    const batch = (s, extra = {}) => ({ s, n: 0, k: "[]", ...extra });
+    await assertSucceeds(set(ref(db("ben"), "relays/KXQ7P/1/t1/b1"), batch(1)));
+    await assertSucceeds(set(ref(db("ana"), "relays/KXQ7P/1/t1/b2"), batch(0, { end: 0 })));
+    await assertFails(set(ref(db("ben"), "relays/KXQ7P/1/t1/b3"), batch(0))); // not your seat
+    await assertFails(set(ref(db("cat"), "relays/KXQ7P/1/t1/b4"), batch(0))); // not your team
+    await assertFails(set(ref(db("ben"), "relays/KXQ7P/2/t1/b5"), batch(1))); // not this round
+    await assertFails(set(ref(db("ben"), "relays/KXQ7P/1/t1/b1"), batch(1, { n: 5 }))); // never edited
+    await assertFails(set(ref(db("ben"), "relays/KXQ7P/1/t1/b6"), batch(1, { k: "x".repeat(20001) })));
+    await assertSucceeds(get(ref(db("cat"), "relays/KXQ7P/1/t1")));
+  });
 });

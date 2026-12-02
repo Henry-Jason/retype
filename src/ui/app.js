@@ -24,7 +24,7 @@ import { levelFrom } from "../core/levels.js";
 import { UNLOCKS, isUnlocked, needs, chosen, newlyUnlocked } from "../core/unlocks.js";
 import { headline, featById } from "../core/feats.js";
 import { cleanName, fromCloud, defaultName } from "../core/sync.js";
-import { ROOM, QUICK, readCode, newCode, roomSettings, raceOpts, settingsLabel, nextHost, runReport, roundOver, standings, pickOpenRoom, lobbyEntry, ordinal as placeName } from "../core/room.js";
+import { ROOM, QUICK, readCode, newCode, roomSettings, raceOpts, settingsLabel, nextHost, runReport, roundOver, standings as soloStandings, playerList, pickOpenRoom, lobbyEntry, ordinal as placeName } from "../core/room.js";
 import { renderRoom, standingsTable, lanesHtml } from "./race.js";
 import { GHOSTS, raceGhosts, withGhosts, ghostTrack } from "../core/racers.js";
 import { SLIPS, classify, slipProfile, slipDrill } from "../core/slips.js";
@@ -425,7 +425,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       });
       sep(); wordList(); extras();
     }
-    if (tab !== "today" && tab !== "duo" && !test?.race) { sep(); modsPicker(group("grp modswrap")); }
+    if (tab !== "today" && tab !== "duo" && test?.source.kind !== "room") { sep(); modsPicker(group("grp modswrap")); }
     renderNavs();
   }
   // ✦ mods: the modifiers, in a panel under the top bar. Toggling one starts the galley again with it.
@@ -794,6 +794,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     stage.classList.remove("reveal");
     document.body.classList.toggle("nightshift", mods.includes("night"));
     stage.classList.toggle("duo", !!test.duo); stage.classList.remove("baton"); stage.dataset.player = "0";
+    if (test.duo?.online) {
+      // an online relay: this copy of the galley follows your partner's keys as well as yours
+      const o = test.duo.online, d = test.duo;
+      d.online = { ...o, out: [], outN: 0, timer: null, pending: new Map(), ends: new Map(), unsub: null };
+      d.active = d.solo || d.rule === "sync" ? d.seat : 0; stage.dataset.player = String(d.active);
+      if (d.rule !== "sync" && !d.solo && room) d.online.unsub = room.api.watchKeys(o.code, o.round, o.tid, onRelayBatch);
+    }
     setSoft(mods.includes("night"));
     document.body.classList.toggle("flow", flow);
     stage.classList.toggle("galley", test.layout === "galley");
@@ -1217,10 +1224,16 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     // a new race for us: everyone's galley opens at startAt
     if (data.state === "race" && data.entrants?.[me] && room.raced !== data.round && !roundOver(data, room.api.serverNow())) {
       room.raced = data.round;
-      newTest({ kind: "room", code: room.code, round: data.round, seed: data.seed, startAt: data.startAt, opts: raceOpts(data.settings), ...(data.settings.mode === "quote" && data.quote ? { quote: data.quote } : {}) });
+      newTest({ kind: "room", code: room.code, round: data.round, seed: data.seed, startAt: data.startAt, opts: raceOpts(data.settings), ...(data.settings.mode === "quote" && data.quote ? { quote: data.quote } : {}), ...duoFor(data, me) });
       if (location.hash) location.hash = "";
     }
     if (test?.race && test.race.code === room.code && test.race.round === data.round) {
+      // your partner has gone: every turn is yours now
+      const d = test.duo;
+      if (d?.online && !d.solo && !test.ended && d.online.team.some((u) => u !== me && data.players?.[u] && !data.players[u].online)) {
+        d.solo = true; d.partnerLeft = true; d.active = d.seat; stage.dataset.player = String(d.seat); stage.classList.remove("baton");
+        hud(`${esc(d.names[1 - d.seat])} has left: every turn is yours now`);
+      }
       if (data.state === "done" && !test.ended && test.startT != null) finish();
       else if (!test.ended) drawRivals();
       else drawRaceResults();
@@ -1330,10 +1343,29 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const pool = cloud?.ghostPool ? await cloud.ghostPool(d.settings.mode).catch(() => []) : [];
       ghosts = raceGhosts({ pool, mode: d.settings.mode, me: myUid(), wpm: myPace(), rand: mulberry32(randomSeed()) });
     }
-    await room.api.update(room.code, { round: (d.round || 0) + 1, seed: randomSeed(), startAt: Math.round(room.api.serverNow() + ROOM.countdownMs), state: "race", entrants, quote, ghosts, autoAt: null })
+    // duos: pair everyone up in joining order, a team of one for whoever's left over (no ghosts in duos)
+    const round = (d.round || 0) + 1;
+    const duo = d.settings.relay && d.settings.relay !== "off";
+    if (duo) ghosts = null;
+    const teams = duo ? { [`teams/${round}`]: pairUp(playerList(d).filter((p) => entrants[p.uid]).map((p) => p.uid)) } : {};
+    await room.api.update(room.code, { round, seed: randomSeed(), startAt: Math.round(room.api.serverNow() + ROOM.countdownMs), state: "race", entrants, quote, ghosts, autoAt: null, ...teams })
       .catch((e) => { roomError = "Couldn't start the race."; console.warn(e); drawRoom(); })
       .finally(() => { if (room) room.starting = false; });
   }
+
+  // In a duos room: your team, your seat and your partner's name, for the galley
+  function duoFor(data, me) {
+    const rule = data.settings?.relay;
+    if (!rule || rule === "off") return {};
+    const seat = seatOf(data.teams?.[data.round], me);
+    if (!seat) return {};
+    const name = (u) => cleanName(data.players?.[u]?.name || "") || "Someone";
+    const names = seat.team.length > 1 ? seat.team.map(name) : [name(me), "nobody"];
+    return { duo: { rule, turn: data.settings.turn || 10, names, seat: seat.seat, solo: seat.team.length < 2, online: { code: room.code, round: data.round, tid: seat.tid, seat: seat.seat, team: seat.team } } };
+  }
+
+  // places: by team in a duos round, by player otherwise
+  const standings = (view, round, me) => (view?.teams?.[round] ? teamStandings(view, round, me) : soloStandings(view, round, me));
 
   /* the race itself, in the typing view */
   const lanes = $("#lanes"), countdown = document.createElement("div");
@@ -1362,11 +1394,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     test.startT = test.race.startPerf; // everyone's clock starts together, typing or not
     countdown.textContent = "Go"; setTimeout(() => { countdown.hidden = true; }, 500);
     if (test.infinite) ticker = setInterval(() => { updateLive(); if (test.limit && elapsed() >= test.limit) finish(); if (test.survival) checkFloor(); }, 100);
+    if (test.duo) { clearInterval(modTimer); modTimer = setInterval(modTick, 40); syncTurn(now()); }
     pencil.classList.remove("idle");
     sendRun();
     focusInput();
   }
   function stopRace() {
+    stopRelay();
     if (test?.race) { clearTimeout(test.race.cdTimer); clearTimeout(test.race.goTimer); clearTimeout(test.race.sendTimer); clearInterval(test.race.ghostTick); }
     countdown.hidden = true; lanes.hidden = true; document.body.classList.remove("racing");
     for (const el of rivalEls.values()) el.remove();
@@ -1399,16 +1433,19 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function drawRivals() {
     const d = roomView(room?.data); if (!d || !test.race) return;
     const runs = d.runs?.[test.race.round] || {}, me = myUid();
+    // duos: not your partner (they're on your galley), and one caret per other team
+    const teams = d.teams?.[test.race.round], mine = teams ? seatOf(teams, me)?.team || [me] : [me];
+    const lead = teams ? new Set(Object.values(teams).filter((t) => !t.includes(me)).map((t) => t.reduce((a, b) => ((runs[b]?.c || 0) > (runs[a]?.c || 0) ? b : a)))) : null;
     let far = 0;
     for (const uid of Object.keys(d.entrants || {})) {
-      if (uid === me) continue;
+      if (mine.includes(uid) || (lead && !lead.has(uid))) { rivalEls.get(uid)?.remove(); rivalEls.delete(uid); continue; }
       const run = runs[uid] || { c: 0 };
       far = Math.max(far, run.c);
       let el = rivalEls.get(uid);
       if (!el) { el = document.createElement("div"); el.className = "ghosty rival"; el.setAttribute("aria-hidden", "true"); rivalEls.set(uid, el); }
       if (el.parentNode !== track) track.appendChild(el);
       // short names, on staggered rows, so carets bunched together stay readable
-      el.dataset.who = (d.players?.[uid]?.name || "Someone").replace(/ · ghost$/, "").replace(/^(the|a) /i, "").slice(0, 14);
+      el.dataset.who = (teams ? (Object.values(teams).find((t) => t.includes(uid)) || [uid]).map((u) => d.players?.[u]?.name || "Someone").join(" & ") : (d.players?.[uid]?.name || "Someone")).replace(/ · ghost$/, "").replace(/^(the|a) /i, "").slice(0, 14);
       el.style.setProperty("--row", String(rivalEls.size > 1 ? [...rivalEls.keys()].indexOf(uid) % 3 : 0));
       el.classList.toggle("done", !!run.done);
       el.classList.toggle("gone", !d.players?.[uid]?.online);
@@ -1456,7 +1493,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (box) box.innerHTML = standingsTable(rows, d.settings, { live: d.state === "race" && d.round === test.race.round }) + `<div class="sub">${d.settings.mode === "survival" ? "Last one standing wins; the rest go by words survived." : "Placed by score (wpm × accuracy²); ties go to the quicker finish."}</div>`;
     const badge = $("#racePlace"); if (!badge) return;
     const mine = rows.find((r) => r.me);
-    const waiting = rows.filter((r) => !r.done && r.online && r.c >= 0 && d.entrants?.[r.uid]).length;
+    const waiting = rows.filter((r) => !r.done && r.online && r.c >= 0 && (r.uids || [r.uid]).some((u) => d.entrants?.[u])).length;
     const over = d.round !== test.race.round || d.state === "done" || !waiting;
     if (!over) { badge.textContent = `Waiting for ${waiting} more…`; return; }
     badge.textContent = mine?.done ? `${placeName(mine.place)} of ${rows.length}` : "Didn't finish";
@@ -1648,6 +1685,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   // letters take that player's colour; the progress line pulses the next one's in a timed turn's last two seconds.
   function duoWho(ch, t) {
     const d = test.duo; if (!d) return undefined;
+    if (replaying) return replaying.p;
+    if (d.online) return d.seat; // online, the keys you type are always yours
     if (d.rule === "split") { const h = handOf(ch); if (h != null) d.last = h; if (d.active !== d.last) { d.active = d.last; onSwap(); } return d.last; }
     syncTurn(t);
     return d.active;
@@ -1656,13 +1695,17 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const d = test.duo; if (!d || d.rule === "split" || test.ended) return;
     const ms = test.startT == null ? 0 : elapsed(t) * 1000;
     const owner = d.clean && test.typed[test.cur]?.length ? d.owner : null;
-    const a = d.solo ? d.seat ?? 0 : turnOf({ rule: d.rule, turn: d.turn, ms, committed: test.committed, slips: d.slips, clean: d.clean, owner });
+    const a = d.solo || d.rule === "sync" ? d.seat ?? 0 : turnOf({ rule: d.rule, turn: d.turn, ms, committed: test.committed, slips: d.slips, clean: d.clean, owner });
     if (d.rule === "time" && !d.solo) {
       const { left, warn } = turnLeft(d.turn, ms);
       stage.classList.toggle("baton", warn && test.startT != null && !(d.clean && owner != null && left > d.turn * 1000 - 50));
       stage.dataset.next = String(1 - a);
     }
-    if (a !== d.active) { d.active = a; onSwap(); }
+    if (a !== d.active) {
+      // a timed turn of yours just ended online: send what's left, and say how many keys there are
+      if (d.online && d.rule === "time" && d.active === d.seat && !d.solo) flushRelay(Math.floor(ms / (d.turn * 1000)) - 1);
+      d.active = a; onSwap();
+    }
   }
   function onSwap() {
     const d = test.duo;
@@ -1675,6 +1718,79 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function relayStrip(sum, names, secs) {
     const total = Math.max(secs, 0.1);
     return `<div class="relay" aria-label="Relay strip">${sum.segs.map((x, i) => `<div class="rseg p${x.p}${i === sum.dropped ? " dropped" : ""}" style="flex:${Math.max(0.6, (x.secs / total) * 100).toFixed(2)}" title="${esc(names[x.p])}: ${x.secs.toFixed(1)}s, ${Math.round(x.wpm)} wpm, ${x.slips} ${x.slips === 1 ? "slip" : "slips"}"><b>${esc(names[x.p])}</b><span>${Math.round(x.wpm)} wpm${x.slips ? ` · ${x.slips}✗` : ""}</span></div>`).join("")}</div>`;
+  }
+
+  /* ---------- online duos ---------- */
+  // A relay in a friend room: the two of you share one galley. Your keys go to the room in small
+  // batches (storage/rooms.js sendKeys); your partner's arrive and are typed into your copy, in
+  // order, so both screens show the same galley. Only the player whose turn it is can type. In a
+  // timed relay the server's clock decides the turn, and the one handing over says how many keys
+  // they sent, so the next one starts from exactly where they stopped.
+  let replaying = null; // { at, p } while a partner's key is being typed into this copy
+  const keyAt = (t) => (replaying ? replaying.at : elapsed(t));
+  const stopMode = () => (test.duo?.online ? "off" : cfg.stop);
+  function myTurn() {
+    const d = test.duo;
+    if (replaying || !d?.online || d.solo || d.rule === "sync" || test.ended) return true;
+    if (test.startT == null) return false;
+    syncTurn(now());
+    if (d.active !== d.seat) { hud(`<b class="p${d.active}">${esc(d.names[d.active])}</b>'s turn`); return false; }
+    if (d.rule === "time" && !batonReady()) { hud("Taking the baton…"); return false; }
+    return true;
+  }
+  // a timed turn: wait for your partner's last keys before you start (or a moment, if they never say)
+  function batonReady() {
+    const d = test.duo, o = d.online, T = d.turn * 1000, ms = elapsed() * 1000, turn = Math.floor(ms / T);
+    if (turn === 0) return true;
+    if (o.ends.has(turn - 1)) return test.keys.length >= o.ends.get(turn - 1);
+    return ms - turn * T > RELAY.graceMs;
+  }
+  const packRelay = (k) => (k.bs ? [-1, -1, "", 0, Math.round(k.at * 1000), 2, k.whole ? 1 : 0] : [k.w, k.pos, k.ch, k.ok ? 1 : 0, Math.round(k.at * 1000), k.space ? 1 : 0]);
+  // the key just typed here goes out (not a partner's, and not in sync, where nothing's shared)
+  function relayOut() {
+    const o = test.duo?.online;
+    if (!o || replaying || test.duo.rule === "sync" || test.duo.solo) return;
+    if (!o.out.length) o.outN = test.keys.length - 1;
+    o.out.push(packRelay(test.keys[test.keys.length - 1]));
+    if (!o.timer) o.timer = setTimeout(flushRelay, 40);
+  }
+  function flushRelay(end = null) {
+    const o = test.duo?.online; if (!o || !room) return;
+    clearTimeout(o.timer); o.timer = null;
+    if (o.out.length) { room.api.sendKeys(o.code, o.round, o.tid, { s: o.seat, n: o.outN, k: JSON.stringify(o.out) }).catch((e) => console.warn("Couldn't send keys", e)); o.out = []; }
+    if (end != null) room.api.sendKeys(o.code, o.round, o.tid, { s: o.seat, n: test.keys.length, k: "[]", end }).catch(() => {});
+  }
+  // a batch from the room: your partner's keys, typed into this copy in order (gaps wait for the rest)
+  function onRelayBatch(b) {
+    const o = test.duo?.online; if (!o || !b || b.s === o.seat) return;
+    if (b.end != null) o.ends.set(b.end, b.n);
+    let keys = [];
+    try { keys = JSON.parse(b.k || "[]"); } catch { return; }
+    if (keys.length) o.pending.set(b.n, keys);
+    drainRelay();
+  }
+  function drainRelay() {
+    const o = test.duo?.online; if (!o) return;
+    for (const [n] of [...o.pending]) if (n + o.pending.get(n).length <= test.keys.length) o.pending.delete(n); // already have these
+    while (o.pending.has(test.keys.length) && !test.ended) {
+      const n = test.keys.length, keys = o.pending.get(n); o.pending.delete(n);
+      for (const k of keys) { if (test.ended) break; typeRemote(k, 1 - o.seat); }
+    }
+    drawHud();
+  }
+  function typeRemote([w, , ch, , ms, flags, extra], p) {
+    replaying = { at: ms / 1000, p };
+    const t = now();
+    try {
+      if (flags === 2) back(!!extra, t);
+      else if (flags === 1) space(t);
+      else char(ch, t);
+    } finally { replaying = null; }
+    if (test.cur !== w && flags !== 1 && flags !== 2 && w >= 0) console.warn("Relay out of step at word", w, "here", test.cur);
+  }
+  function stopRelay() {
+    const o = test?.duo?.online; if (!o) return;
+    flushRelay(); o.unsub?.(); o.unsub = null;
   }
 
   /* ---------- timing ---------- */
@@ -1735,13 +1851,14 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   });
 
   function char(ch, t) {
+    if (!myTurn()) return;
     const w = test.cur, tgt = test.targets[w], typed = test.typed[w];
     if (typed.length >= tgt.length + 10) return;
     const pos = typed.length, exp = pos < tgt.length ? tgt[pos] : null, ok = ch === exp;
-    if (!ok && cfg.stop === "letter" && !test.sudden && !test.survival && !test.blind && !test.dl) {
+    if (!ok && stopMode() === "letter" && !test.sudden && !test.survival && !test.blind && !test.dl) {
       // the miss still counts, but you can't move on until the right key
       const dt = stamp(t), p = duoWho(ch, t);
-      test.keys.push({ w, pos, exp, ch, ok: false, dt, at: elapsed(t), p });
+      test.keys.push({ w, pos, exp, ch, ok: false, dt, at: keyAt(t), p }); relayOut();
       test.total++; test.werr[w]++; test.gap = true;
       if (test.duo?.rule === "tag") { test.duo.slips++; syncTurn(t); }
       if (exp != null) flash(wordEls[w].children[pos], "nope"); else flash(wordEls[w], "nope");
@@ -1751,7 +1868,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const dt = stamp(t), p = duoWho(ch, t);
     if (test.duo && !typed.length) test.duo.owner = test.duo.active; // clean handoff: this word is theirs to finish
     test.typed[w] = typed + ch;
-    test.keys.push({ w, pos, exp, ch, ok, dt, at: elapsed(t), p });
+    test.keys.push({ w, pos, exp, ch, ok, dt, at: keyAt(t), p }); relayOut();
     test.total++; if (ok) test.okKeys++; else test.werr[w]++;
     if (!ok && test.duo?.rule === "tag") { test.duo.slips++; syncTurn(t); } // you slipped: your partner's turn
     if (exp != null) {
@@ -1768,14 +1885,15 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   }
   // forced: Deadline moving the caret on when a word's window closes, at that moment (at)
   function space(t, forced = null) {
+    if (!forced && !myTurn()) return;
     const w = test.cur, typed = test.typed[w], tgt = test.targets[w];
     if (!typed.length && !forced) return;
-    if (!forced && cfg.stop !== "off" && !test.sudden && !test.survival && !test.blind && !test.dl && typed !== tgt) { flash(wordEls[w], "nope"); playErr(cfg.errSound, keySound()); return; }
+    if (!forced && stopMode() !== "off" && !test.sudden && !test.survival && !test.blind && !test.dl && typed !== tgt) { flash(wordEls[w], "nope"); playErr(cfg.errSound, keySound()); return; }
     const dt = stamp(t), ok = typed === tgt, missed = Math.max(0, tgt.length - typed.length);
     // the space itself is only a mistake when it skips letters; a wrong letter was already counted
     const keyOk = missed === 0;
-    const at = forced ? forced.at : elapsed(t), p = duoWho(" ", t);
-    test.keys.push({ w, pos: typed.length, exp: " ", ch: " ", ok: keyOk, dt, space: true, missed, at, p });
+    const at = forced ? forced.at : keyAt(t), p = duoWho(" ", t);
+    test.keys.push({ w, pos: typed.length, exp: " ", ch: " ", ok: keyOk, dt, space: true, missed, at, p }); relayOut();
     if (test.duo) { test.duo.owner = null; if (!keyOk && test.duo.rule === "tag") test.duo.slips++; }
     test.reopened = null;
     if (test.dl) test.dl.open = at; // the next word's window opens now
@@ -1915,13 +2033,14 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (!ok) { test.corrections.push({ w, note: describe(test.targets[w], test.typed[w]) }); renderCorrections(); }
   }
   function back(whole, t) {
-    if (test.ended) return;
+    if (test.ended || !myTurn()) return;
     if (test.nobs) { refuse("No backspace: it stays as typed"); return; }
-    if (cfg.backspace === "off") return;
+    if (cfg.backspace === "off" && !test.duo?.online) return;
     const w = test.cur, typed = test.typed[w], tgt = test.targets[w];
     if (!typed.length) {
-      // Proofread steps back into the last word whatever the backspace setting; Deadline never does
-      if (test.dl || (cfg.backspace === "word" && !test.proof)) return;
+      // Proofread steps back into the last word whatever the backspace setting; Deadline never does,
+      // and nor does an online relay (your partner's screen couldn't follow)
+      if (test.dl || test.duo?.online || (cfg.backspace === "word" && !test.proof)) return;
       // step back into the previous word only if it was wrong and is still on screen
       if (w - 1 >= test.first && w > 0 && test.typed[w - 1] !== test.targets[w - 1]) {
         test.cur--; const pw = w - 1, pt = test.targets[pw];
@@ -1948,7 +2067,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       else setLetter(w, p, "", tgt[p]);
     }
     test.typed[w] = next;
-    test.keys.push({ bs: true, at: elapsed(t), p: duoWho("", t) });
+    test.keys.push({ bs: true, whole: !!whole, at: keyAt(t), p: duoWho("", t) }); relayOut();
     test.lastT = t; test.gap = true;
     if (removedExtra) measure();
     playKey(keySound()); placeCaret();
@@ -2043,6 +2162,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     raceResult(secs);
     if (test.race) { clearTimeout(test.race.goTimer); clearInterval(test.race.ghostTick); }
     const r = analyse(test, secs);
+    if (test.duo?.online) flushRelay();
     if (test.race && test.startT != null) sendRun({ final: true, r, secs });
     document.body.classList.add("ended"); document.body.classList.remove("typing-now", "quiet");
     input.blur(); stage.classList.remove("unfocused"); pencil.classList.add("idle");
@@ -2050,7 +2170,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const result = buildResult({
       id: uuid(), userId: state.profile.id, at: Date.now(), session: test, stats: r,
       meta: {
-        kind: s.kind, mode: test.code ? "code" : test.quote ? "quote" : s.kind === "practice" ? "practice" : test.flow ? "flow" : test.opts.mode,
+        kind: test.duo && s.kind === "room" ? "duo" : s.kind, mode: test.code ? "code" : test.quote ? "quote" : s.kind === "practice" ? "practice" : test.flow ? "flow" : test.opts.mode,
         length: test.code || test.quote || s.kind === "practice" ? test.targets.length : test.opts.mode === "time" ? test.opts.length : test.opts.mode === "words" ? test.targets.length : null,
         list: test.code || test.quote || test.survival ? null : test.opts.list,
         surv: test.survival ? { ...test.opts.surv, left: test.lives } : null, punct: !test.code && !test.quote && !!test.opts.punct, nums: !test.code && !test.quote && !!test.opts.nums, sudden: test.sudden,
@@ -2637,7 +2757,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   addEventListener("hashchange", route);
   // a real mouse movement (not a twitch) brings the top bar back
   addEventListener("pointermove", (e) => { if (document.body.classList.contains("quiet") && Math.abs(e.movementX) + Math.abs(e.movementY) > 4) document.body.classList.remove("quiet"); });
-  if (import.meta.env.MODE === "uitest") window.__retype = { get state() { return state; }, get user() { return user; } };
+  if (import.meta.env.MODE === "uitest") window.__retype = { get state() { return state; }, get user() { return user; }, get test() { return test; } };
 
   applyDisplay();
   newTest({ kind: "normal" });

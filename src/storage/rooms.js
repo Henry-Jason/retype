@@ -1,7 +1,7 @@
 // Friend rooms on the Firebase Realtime Database: low-latency, and it can mark a player gone when
 // their connection drops. Loaded only when someone opens a room. The data's shape and the race
 // rules are in core/room.js; database.rules.json says who may write what.
-import { getDatabase, connectDatabaseEmulator, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp, query, orderByChild, limitToLast } from "firebase/database";
+import { getDatabase, connectDatabaseEmulator, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp, query, orderByChild, limitToLast, push, onChildAdded } from "firebase/database";
 import { ROOM } from "../core/room.js";
 
 export function createRooms(app, { emulators = false } = {}) {
@@ -61,6 +61,16 @@ export function createRooms(app, { emulators = false } = {}) {
     update: (code, patch) => update(at(code), patch),
     report: (code, round, uid, run) => set(at(code, `runs/${round}/${uid}`), run),
     remove: (code) => remove(at(code)),
+    /**
+     * Duos: a batch of keys for the team's shared galley, kept apart from the room so watching the
+     * room doesn't bring every keystroke with it. batch: { s: seat, n: index of its first key in the
+     * team's log, k: packed keys as JSON, end?: the timed turn it closes }.
+     */
+    sendKeys: (code, round, tid, batch) => push(ref(db, `relays/${code}/${round}/${tid}`), batch),
+    /** Every batch for a team, as it arrives (the ones already there first). */
+    watchKeys(code, round, tid, cb) {
+      return onChildAdded(ref(db, `relays/${code}/${round}/${tid}`), (snap) => cb(snap.val()));
+    },
     /** Public rooms open for quick races: { code: { mode, n, state, at } }. */
     async lobby() {
       const s = await get(query(ref(db, "lobby"), orderByChild("at"), limitToLast(50)));

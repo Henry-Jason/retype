@@ -45,8 +45,25 @@
           "nums": {
             ".validate": "newData.isBoolean()"
           },
+          "relay": {
+            ".validate": "newData.val() === 'off' || newData.val() === 'time' || newData.val() === 'words' || newData.val() === 'tag' || newData.val() === 'sync'"
+          },
+          "turn": {
+            ".validate": "newData.val() === 5 || newData.val() === 10 || newData.val() === 15"
+          },
           "$other": {
             ".validate": false
+          }
+        },
+        "teams": {
+          ".write": "auth != null && (data.parent().child('host').val() === auth.uid || (!data.parent().exists() && newData.parent().child('host').val() === auth.uid))",
+          "$round": {
+            "$tid": {
+              ".validate": "$tid.matches(/^t[0-9]$/)",
+              "$seat": {
+                ".validate": "($seat === '0' || $seat === '1') && newData.isString() && newData.val().length <= 128"
+              }
+            }
           }
         },
         "round": {
@@ -191,6 +208,34 @@
         },
         "$other": {
           ".validate": false
+        }
+      }
+    },
+    "relays": {
+      "$code": {
+        ".read": "auth != null",
+        "$round": {
+          "$tid": {
+            "$batch": {
+              ".write": "auth != null && !data.exists() && root.child('rooms').child($code).child('round').val() + '' === $round && (root.child('rooms').child($code).child('teams').child($round).child($tid).child('0').val() === auth.uid || root.child('rooms').child($code).child('teams').child($round).child($tid).child('1').val() === auth.uid)",
+              ".validate": "newData.hasChildren(['s', 'n', 'k']) && root.child('rooms').child($code).child('teams').child($round).child($tid).child(newData.child('s').val() + '').val() === auth.uid",
+              "s": {
+                ".validate": "newData.val() === 0 || newData.val() === 1"
+              },
+              "n": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000"
+              },
+              "k": {
+                ".validate": "newData.isString() && newData.val().length <= 20000"
+              },
+              "end": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 10000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
         }
       }
     },

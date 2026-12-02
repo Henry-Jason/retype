@@ -41,7 +41,20 @@ const rules = {
           list: { ".validate": "newData.val() === '200' || newData.val() === '1k' || newData.val() === '5k' || newData.val() === '10k'" },
           punct: { ".validate": "newData.isBoolean()" },
           nums: { ".validate": "newData.isBoolean()" },
+          // duos (core/relay.js): teams of two share a galley
+          relay: { ".validate": "newData.val() === 'off' || newData.val() === 'time' || newData.val() === 'words' || newData.val() === 'tag' || newData.val() === 'sync'" },
+          turn: { ".validate": "newData.val() === 5 || newData.val() === 10 || newData.val() === 15" },
           $other: { ".validate": false }
+        },
+        // duos: who's paired with whom for each round, set by the host when it starts
+        teams: {
+          ...hostOnly,
+          $round: {
+            $tid: {
+              ".validate": "$tid.matches(/^t[0-9]$/)",
+              $seat: { ".validate": "($seat === '0' || $seat === '1') && newData.isString() && newData.val().length <= 128" }
+            }
+          }
         },
         round: { ...hostOnly, ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() >= data.val())" },
         seed: { ...hostOnly, ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4294967295" },
@@ -109,6 +122,27 @@ const rules = {
           }
         },
         $other: { ".validate": false }
+      }
+    },
+    // duos: each team's keystrokes, batch by batch, written only by that team's two players, in
+    // the current round, each as their own seat. Never edited once written. Kept out of rooms/ so
+    // watching a room doesn't carry every keystroke. Turn-taking itself is kept by the browsers.
+    relays: {
+      $code: {
+        ".read": "auth != null",
+        $round: {
+          $tid: {
+            $batch: {
+              ".write": "auth != null && !data.exists() && root.child('rooms').child($code).child('round').val() + '' === $round && (root.child('rooms').child($code).child('teams').child($round).child($tid).child('0').val() === auth.uid || root.child('rooms').child($code).child('teams').child($round).child($tid).child('1').val() === auth.uid)",
+              ".validate": "newData.hasChildren(['s', 'n', 'k']) && root.child('rooms').child($code).child('teams').child($round).child($tid).child(newData.child('s').val() + '').val() === auth.uid",
+              s: { ".validate": "newData.val() === 0 || newData.val() === 1" },
+              n: { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000" },
+              k: { ".validate": "newData.isString() && newData.val().length <= 20000" },
+              end: { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 10000" },
+              $other: { ".validate": false }
+            }
+          }
+        }
       }
     },
     // public rooms open for quick races, one entry each, written only by that room's host

@@ -41,7 +41,7 @@ export function readCode(s) {
 }
 
 export const ROOM_MODES = ["words", "time", "quote", "survival"];
-export const ROOM_PRESETS = { words: [10, 25, 50, 100], time: [15, 30, 60], quoteLen: ["any", "short", "medium", "long"], lives: [1, 3, 5], floor: [0, 20, 30, 40] };
+export const ROOM_PRESETS = { words: [10, 25, 50, 100], time: [15, 30, 60], quoteLen: ["any", "short", "medium", "long"], lives: [1, 3, 5], floor: [0, 20, 30, 40], relay: ["off", "time", "words", "tag", "sync"], turn: [5, 10, 15] };
 const LISTS = ["200", "1k", "5k", "10k"];
 const pickOr = (list, v, d) => (list.includes(v) ? v : d);
 
@@ -51,20 +51,31 @@ const pickOr = (list, v, d) => (list.includes(v) ? v : d);
  * and floor (survival), the word list, punctuation and numbers.
  */
 export function roomSettings(s = {}) {
-  const mode = pickOr(ROOM_MODES, s.mode, "words");
+  // duos (core/relay.js): teams of two share a galley; not survival, which is last one standing
+  const relay = pickOr(ROOM_PRESETS.relay, s.relay, "off");
+  const mode = relay !== "off" && s.mode === "survival" ? "words" : pickOr(ROOM_MODES, s.mode, "words");
   const presets = mode === "time" ? ROOM_PRESETS.time : ROOM_PRESETS.words;
   const length = presets.includes(s.length) ? s.length : mode === "time" ? 30 : 25;
   return {
     mode, length, quoteLen: pickOr(ROOM_PRESETS.quoteLen, s.quoteLen, "any"),
     lives: pickOr(ROOM_PRESETS.lives, s.lives, 3), floor: pickOr(ROOM_PRESETS.floor, s.floor, 30),
-    list: pickOr(LISTS, s.list, "200"), punct: !!s.punct, nums: !!s.nums
+    list: pickOr(LISTS, s.list, "200"), punct: !!s.punct, nums: !!s.nums,
+    relay, turn: pickOr(ROOM_PRESETS.turn, s.turn, 10)
   };
+}
+
+const RELAY_LABELS = { time: "relay", words: "word relay", tag: "tag out", sync: "sync" };
+/** "duos · relay every 10s", or "" for an ordinary race. */
+export function relayLabel(s) {
+  if (!s?.relay || s.relay === "off") return "";
+  const every = s.relay === "time" ? ` every ${s.turn}s` : s.relay === "words" ? ` every ${s.turn} words` : "";
+  return `duos · ${RELAY_LABELS[s.relay]}${every}`;
 }
 
 const listLabel = (l) => `top ${l === "200" ? "200" : l.replace("k", ",000")}`;
 export function settingsLabel(s) {
-  const extras = [s.punct ? "punctuation" : "", s.nums ? "numbers" : ""];
-  if (s.mode === "quote") return ["a quote", s.quoteLen && s.quoteLen !== "any" ? s.quoteLen : ""].filter(Boolean).join(" · ");
+  const extras = [s.punct ? "punctuation" : "", s.nums ? "numbers" : "", relayLabel(s)];
+  if (s.mode === "quote") return ["a quote", s.quoteLen && s.quoteLen !== "any" ? s.quoteLen : "", relayLabel(s)].filter(Boolean).join(" · ");
   if (s.mode === "survival") return ["survival", `${s.lives} ${s.lives === 1 ? "life" : "lives"}`, s.floor ? `${s.floor} wpm floor` : "no floor", ...extras].filter(Boolean).join(" · ");
   return [s.mode === "time" ? `${s.length} seconds` : `${s.length} words`, listLabel(s.list), ...extras].filter(Boolean).join(" · ");
 }

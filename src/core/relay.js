@@ -66,7 +66,7 @@ export function relaySummary(keys, secs, { rule = null, turn = 10 } = {}) {
   if (rule === "time") {
     // timed turns are the clock's: one spell per turn, typed in or not (a key from a clean
     // handoff that ran over still belongs to the turn it was started in)
-    const T = turn, n = Math.max(1, Math.ceil(secs / T - 1e-9));
+    const T = turn, n = Math.max(1, Math.ceil(secs / T - 0.05)); // a hair over the clock is the same last turn
     for (let i = 0; i < n; i++) segs.push({ p: i % 2, from: i * T, to: Math.min(secs, (i + 1) * T), keys: 0, ok: 0, slips: 0, chars: 0 });
     for (const k of keys) {
       if (k.life || k.bs) continue;

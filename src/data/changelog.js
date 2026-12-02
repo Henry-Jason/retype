@@ -2,6 +2,16 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.7.0", date: "2026-12-02", title: "Modifiers and duos",
+    changes: [
+      "✦ mods, at the end of the top bar: stack rules on a galley. Lockout, No backspace, Ink limit, Proofread, Deadline, Blind, Fog, Hidden, Faded caret, Mirror, five ways to change the words, and Typewriter, Night shift and Deadline press.",
+      "Lockout, No backspace, Ink limit and Deadline add PP, but only when your keystrokes show you kept to them. Mirror is unranked; a Lockout forfeit earns none.",
+      "Named combos with their own seal: Hot Metal (No backspace, Blind, Lockout), Deadline Day, Graveyard Shift and Ghost Writer. Modifiers keep their own bests and go along in challenge links.",
+      "Duos: two of you, one keyboard, one galley. Relay every few seconds or words, tag out when you slip, or split the keyboard down the middle. The finish shows a relay strip and who dropped it.",
+      "Duos in friend rooms: the host picks a relay and everyone's paired up. Only the one whose turn it is can type, and you watch your partner's keys land on your galley. Sync races both of you side by side, scored as the worse half."
+    ]
+  },
+  {
     version: "0.6.2", date: "2026-12-01", title: "Sprints you can see coming",
     changes: [
       "Sprints are now marked in the text: the tinted words are flat out, the plain ones easy, and each stretch is labelled where it starts.",

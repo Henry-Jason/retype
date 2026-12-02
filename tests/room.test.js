@@ -29,7 +29,7 @@ describe("friend rooms", () => {
   });
 
   it("only allows settings a room can race", () => {
-    const base = { quoteLen: "any", lives: 3, floor: 30 };
+    const base = { quoteLen: "any", lives: 3, floor: 30, relay: "off", turn: 10 };
     expect(roomSettings({ mode: "time", length: 60, list: "5k", punct: 1 })).toEqual({ ...base, mode: "time", length: 60, list: "5k", punct: true, nums: false });
     expect(roomSettings({ mode: "time", length: 37 })).toEqual({ ...base, mode: "time", length: 30, list: "200", punct: false, nums: false });
     expect(roomSettings({ mode: "flow", length: 50, list: "450k" })).toEqual({ ...base, mode: "words", length: 50, list: "200", punct: false, nums: false });
@@ -39,6 +39,12 @@ describe("friend rooms", () => {
     expect(raceOpts(roomSettings({ mode: "survival", lives: 5, floor: 20 }))).toEqual({ mode: "survival", surv: { lives: 5, regen: false, floor: 20 }, punct: false, nums: false, sudden: false });
     expect(raceOpts(roomSettings({ mode: "words", length: 50 }))).toMatchObject({ mode: "words", length: 50, list: "200" });
     expect(settingsLabel(roomSettings({ mode: "words", length: 50, list: "1k", nums: true }))).toBe("50 words · top 1,000 · numbers");
+  });
+  it("duos: a relay rule and turn, never survival", () => {
+    expect(roomSettings({ mode: "survival", relay: "time", turn: 5 })).toMatchObject({ mode: "words", relay: "time", turn: 5 });
+    expect(roomSettings({ relay: "bogus", turn: 7 })).toMatchObject({ relay: "off", turn: 10 });
+    expect(settingsLabel(roomSettings({ mode: "time", length: 60, relay: "time", turn: 10 }))).toBe("60 seconds · top 200 · duos · relay every 10s");
+    expect(settingsLabel(roomSettings({ mode: "quote", relay: "tag" }))).toBe("a quote · duos · tag out");
   });
 
   it("lists players in joining order and hands the room on when the host goes", () => {

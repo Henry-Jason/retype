@@ -111,8 +111,9 @@ export function createFakeCloud() {
 // tabs writing at once don't overwrite each other (as with separate paths in the real database).
 // No rules are enforced here; database.rules.json has its own tests.
 function createFakeRooms() {
-  const PRE = "retype-fake-room:", LOBBY = "retype-fake-lobby:";
-  const unit = (parts) => parts.slice(0, parts[0] === "players" ? 2 : parts[0] === "runs" ? 3 : 1);
+  const PRE = "retype-fake-room:", LOBBY = "retype-fake-lobby:", RELAY = "retype-fake-relay:";
+  const keyWatchers = new Set();
+  const unit = (parts) => parts.slice(0, parts[0] === "players" || parts[0] === "teams" ? 2 : parts[0] === "runs" ? 3 : 1);
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   function load(code) {
     let room = null;
@@ -182,6 +183,23 @@ function createFakeRooms() {
       return out;
     },
     async list(code, entry) { if (entry) localStorage.setItem(LOBBY + code, JSON.stringify({ ...entry, at: Date.now() })); else localStorage.removeItem(LOBBY + code); },
-    async remove(code) { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith(PRE + code + "/")) localStorage.removeItem(k); } done(); }
+    async remove(code) { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith(PRE + code + "/")) localStorage.removeItem(k); } done(); },
+    // duos: each batch its own key, delivered to watchers in this tab and others (like onChildAdded)
+    async sendKeys(code, round, tid, batch) {
+      const k = `${RELAY}${code}/${round}/${tid}/${String(Date.now()).padStart(15, "0")}-${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem(k, JSON.stringify(batch));
+      for (const w of keyWatchers) w(k, batch);
+    },
+    watchKeys(code, round, tid, cb) {
+      const pre = `${RELAY}${code}/${round}/${tid}/`, seen = new Set();
+      const give = (k, v) => { if (k.startsWith(pre) && !seen.has(k)) { seen.add(k); cb(v); } };
+      const old = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(pre)) old.push(k); }
+      old.sort().forEach((k) => give(k, read(k)));
+      const w = (k, v) => give(k, v);
+      const onStore = (e) => { if (e.key?.startsWith(pre) && e.newValue) give(e.key, JSON.parse(e.newValue)); };
+      keyWatchers.add(w); addEventListener("storage", onStore);
+      return () => { keyWatchers.delete(w); removeEventListener("storage", onStore); };
+    }
   };
 }

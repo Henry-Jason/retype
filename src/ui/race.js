@@ -1,7 +1,10 @@
 // The friend-room page (#room), and the standings drawn on it, beside the galley while racing,
 // and on the results. The race itself runs in the ordinary typing view; see app.js.
 import { esc } from "./util.js";
-import { ROOM, ROOM_PRESETS, settingsLabel, playerList, standings, ordinal } from "../core/room.js";
+import { ROOM, ROOM_PRESETS, settingsLabel, playerList, standings as soloStandings, ordinal } from "../core/room.js";
+import { teamStandings, pairUp } from "../core/relay.js";
+
+const standings = (room, round, me) => (room?.teams?.[round] ? teamStandings(room, round, me) : soloStandings(room, round, me));
 
 const QUICK_MODES = [["words", "25 words"], ["time", "30 seconds"], ["quote", "A short quote"], ["survival", "Survival"]];
 const hearts = (n, max) => (max > 5 ? `${n}/${max}` : "●".repeat(n) + "○".repeat(Math.max(0, max - n)));
@@ -76,10 +79,10 @@ export function renderRoom(view, ctx) {
     const inRace = racing && !!data.entrants?.[me] && !data.runs?.[data.round]?.[me]?.done;
     const last = data.round > 0 ? standings(data, data.round, me) : [];
     const seg = (key, opts, cur) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-k="${key}" data-v="${v}" aria-pressed="${String(cur) === String(v)}" ${canSet && !racing ? "" : "disabled"}>${l}</button>`).join("")}</div>`;
-    const words = s.mode === "words" || s.mode === "time", surv = s.mode === "survival";
+    const words = s.mode === "words" || s.mode === "time", surv = s.mode === "survival", duo = s.relay && s.relay !== "off";
     const settingsBox = `
       <div class="roomset">
-        ${seg("mode", [["words", "Words"], ["time", "Time"], ["quote", "Quote"], ["survival", "Survival"]], s.mode)}
+        ${seg("mode", [["words", "Words"], ["time", "Time"], ["quote", "Quote"], ...(duo ? [] : [["survival", "Survival"]])], s.mode)}
         ${words ? seg("length", (s.mode === "time" ? ROOM_PRESETS.time : ROOM_PRESETS.words).map((n) => [n, s.mode === "time" ? n + "s" : n]), s.length) : ""}
         ${s.mode === "quote" ? seg("quoteLen", [["any", "Any length"], ["short", "Short"], ["medium", "Medium"], ["long", "Long"]], s.quoteLen) : ""}
         ${surv ? seg("lives", ROOM_PRESETS.lives.map((n) => [n, n === 1 ? "1 life" : `${n} lives`]), s.lives) : ""}
@@ -87,6 +90,8 @@ export function renderRoom(view, ctx) {
         ${words ? seg("list", LIST_LABELS, s.list) : ""}
         ${s.mode !== "quote" ? seg("punct", [[false, "No punctuation"], [true, "Punctuation"]], s.punct) : ""}
         ${s.mode !== "quote" ? seg("nums", [[false, "No numbers"], [true, "Numbers"]], s.nums) : ""}
+        ${seg("relay", [["off", "Everyone for themselves"], ["time", "Duos: relay"], ["words", "Duos: word relay"], ["tag", "Duos: tag out"], ["sync", "Duos: sync"]], s.relay || "off")}
+        ${duo && (s.relay === "time" || s.relay === "words") ? seg("turn", ROOM_PRESETS.turn.map((n) => [n, s.relay === "time" ? `every ${n}s` : `every ${n} words`]), s.turn) : ""}
       </div>`;
     const autoIn = !racing && data.autoAt ? `<div class="sub">Next race in <b id="autoIn">${Math.max(0, Math.ceil((data.autoAt - ctx.serverNow()) / 1000))}</b>s.</div>` : "";
     const action = racing
@@ -104,6 +109,7 @@ export function renderRoom(view, ctx) {
         <div class="scard"><h2>Invite</h2>
           <div class="sactions"><input class="chin" id="roomLink" readonly value="${esc(ctx.link)}"><button type="button" class="go" id="roomCopy">Copy link</button></div>
           <h2>Players · ${humans}/${ROOM.maxPlayers}</h2>
+          ${duo && !racing ? `<div class="sub">Duos: paired in joining order${humans % 2 ? "; whoever's left over races solo" : ""}. ${Object.values(pairUp(players.filter((p) => p.online).map((p) => p.uid))).map((t) => t.map((u) => esc(data.players?.[u]?.name || "Someone")).join(" & ")).join(" · ")}</div>` : ""}
           <ul class="players">${players.map((p) => `<li class="${p.online ? "" : "gone"}"><i class="dot ${p.online ? "synced" : ""}"></i>${esc(p.name)}${p.uid === me ? " <small>(you)</small>" : ""}${p.uid === data.host ? ` <span class="hosttag">host</span>` : ""}${p.online ? "" : " <small>left</small>"}</li>`).join("")}</ul>
         </div>
         <div class="scard"><h2>The galley</h2>
@@ -126,7 +132,7 @@ export function renderRoom(view, ctx) {
     view.querySelector("#roomLeave").onclick = ctx.onLeave;
     view.querySelectorAll(".roomset [data-k]").forEach((b) => b.onclick = () => {
       const k = b.dataset.k, raw = b.dataset.v;
-      const v = k === "mode" || k === "list" || k === "quoteLen" ? raw : k === "length" || k === "lives" || k === "floor" ? Number(raw) : raw === "true";
+      const v = k === "mode" || k === "list" || k === "quoteLen" || k === "relay" ? raw : k === "length" || k === "lives" || k === "floor" || k === "turn" ? Number(raw) : raw === "true";
       const next = { ...s, [k]: v };
       if (k === "mode") next.length = v === "time" ? 30 : 25;
       ctx.onSettings(next);
