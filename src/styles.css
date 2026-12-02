@@ -9,7 +9,7 @@ img{max-width:100%}
 /* Layout: a band of paper (one sliding galley line, or a page of several lines) under a red pencil;
    a till roll beside the corrections margin becomes the receipt. Paper is a near tone of the desk, not a hard white block. */
 :root{
-  --desk:#e5e8ed; --desk-ink:#1b2230; --desk-muted:#566070; --desk-line:#c6ccd5; --chip:#d6dbe2; --desk-pencil:#c8322b;
+  --desk:#e5e8ed; --desk-ink:#1b2230; --desk-muted:#566070; --desk-line:#c6ccd5; --chip:#d6dbe2; --desk-pencil:#c8322b; --gold:#a87a12;
   --paper:#f8f8f6; --ink:#1b2230; --ink-muted:#5f6878; --todo:#a1a9b7; --rule:#d5e2f2; --hairline:#e2e5ea;
   --pencil:#c8322b; --on-pencil:#ffffff;
   --thermal:#fbfbf8; --till-ink:#2a2d33; --till-muted:#6a707a;
@@ -22,7 +22,7 @@ img{max-width:100%}
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --desk:#171b21; --desk-ink:#e3e6eb; --desk-muted:#8f98a7; --desk-line:#2b323d; --chip:#252b35; --desk-pencil:#ff7d6e;
+    --desk:#171b21; --desk-ink:#e3e6eb; --desk-muted:#8f98a7; --desk-line:#2b323d; --chip:#252b35; --desk-pencil:#ff7d6e; --gold:#d4a838;
     --paper:#20252d; --ink:#e3e6eb; --ink-muted:#939cab; --todo:#5f697a; --rule:#2c3745; --hairline:#2c323c;
     --pencil:#ff7d6e; --on-pencil:#1a1d22;
     --thermal:#272c34; --till-ink:#dcdfe5; --till-muted:#8d95a3;
@@ -30,7 +30,7 @@ img{max-width:100%}
   }
 }
 :root[data-theme="dark"]{
-  --desk:#171b21; --desk-ink:#e3e6eb; --desk-muted:#8f98a7; --desk-line:#2b323d; --chip:#252b35; --desk-pencil:#ff7d6e;
+  --desk:#171b21; --desk-ink:#e3e6eb; --desk-muted:#8f98a7; --desk-line:#2b323d; --chip:#252b35; --desk-pencil:#ff7d6e; --gold:#d4a838;
   --paper:#20252d; --ink:#e3e6eb; --ink-muted:#939cab; --todo:#5f697a; --rule:#2c3745; --hairline:#2c323c;
   --pencil:#ff7d6e; --on-pencil:#1a1d22;
   --thermal:#272c34; --till-ink:#dcdfe5; --till-muted:#8d95a3;
@@ -38,14 +38,14 @@ img{max-width:100%}
 }
 /* the app's own theme setting wins over the system and the host */
 :root[data-rt-theme="light"]{
-  --desk:#e5e8ed; --desk-ink:#1b2230; --desk-muted:#566070; --desk-line:#c6ccd5; --chip:#d6dbe2; --desk-pencil:#c8322b;
+  --desk:#e5e8ed; --desk-ink:#1b2230; --desk-muted:#566070; --desk-line:#c6ccd5; --chip:#d6dbe2; --desk-pencil:#c8322b; --gold:#a87a12;
   --paper:#f8f8f6; --ink:#1b2230; --ink-muted:#5f6878; --todo:#a1a9b7; --rule:#d5e2f2; --hairline:#e2e5ea;
   --pencil:#c8322b; --on-pencil:#ffffff;
   --thermal:#fbfbf8; --till-ink:#2a2d33; --till-muted:#6a707a;
   --panel:#eef1f4; --scrim:rgba(20,25,33,.35); color-scheme:light;
 }
 :root[data-rt-theme="dark"]{
-  --desk:#171b21; --desk-ink:#e3e6eb; --desk-muted:#8f98a7; --desk-line:#2b323d; --chip:#252b35; --desk-pencil:#ff7d6e;
+  --desk:#171b21; --desk-ink:#e3e6eb; --desk-muted:#8f98a7; --desk-line:#2b323d; --chip:#252b35; --desk-pencil:#ff7d6e; --gold:#d4a838;
   --paper:#20252d; --ink:#e3e6eb; --ink-muted:#939cab; --todo:#5f697a; --rule:#2c3745; --hairline:#2c323c;
   --pencil:#ff7d6e; --on-pencil:#1a1d22;
   --thermal:#272c34; --till-ink:#dcdfe5; --till-muted:#8d95a3;
@@ -483,14 +483,11 @@ details summary{cursor:pointer;color:var(--ink)}
 #survToBest.close{color:var(--desk-pencil);font-weight:700}
 .note.close{color:var(--desk-pencil);font-weight:600}
 .stamps{display:flex;align-items:center;gap:18px}
-.seal{width:92px;height:92px;border-radius:50%;display:grid;place-items:center;flex:none;
-  background:radial-gradient(circle at 35% 30%,#f3d77a,#c9971f 60%,#8a6410);box-shadow:inset 0 0 0 4px rgba(255,255,255,.25),inset 0 0 0 7px rgba(0,0,0,.12),0 3px 8px rgba(0,0,0,.25);
-  transform:rotate(9deg);animation:seal .4s .3s cubic-bezier(.2,1.5,.45,1) both}
-.seal span{font:800 13px/1.05 var(--ui);letter-spacing:.14em;text-transform:uppercase;color:#5a3f05;text-shadow:0 1px 0 rgba(255,255,255,.45);text-align:center;max-width:70px}
-@keyframes seal{from{transform:rotate(9deg) scale(0);opacity:0}}
+/* a perfect galley: the stamp itself is inked in gold */
+.stamp.gold{--stamp:var(--gold)}
 #done.slam .doneIn{animation:jolt .18s .22s}
 @keyframes jolt{30%{transform:translate(2px,3px)}60%{transform:translate(-1px,-1px)}}
-@media (prefers-reduced-motion:reduce){.seal,#done.slam .doneIn,.stage.heat3 #pencil,.w.rstart.reached>.l:first-child::before{animation:none}}
+@media (prefers-reduced-motion:reduce){#done.slam .doneIn,.stage.heat3 #pencil,.w.rstart.reached>.l:first-child::before{animation:none}}
 
 /* headlines: clippings on the finish band and in the scrapbook */
 .clips{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}
@@ -636,7 +633,7 @@ body.quiet header.wrap:hover{opacity:1}
 .caserows{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:var(--ink-muted)}
 .caserows b{color:var(--ink)}
 .caserows .done b{color:var(--pencil)}
-/* little marks of approval beside the perfect seal */
+/* little marks of approval beside a perfect stamp */
 .flourish{flex:none;color:var(--pencil);opacity:.85;transform:rotate(-8deg);animation:inkin .5s .5s both}
 .flourish.ring{width:86px;height:86px;border-radius:50%;border:6px solid rgba(120,80,40,.28);box-shadow:inset 0 0 0 3px rgba(120,80,40,.14);opacity:1}
 .flourish.okprint,.flourish.stet{font:800 14px var(--ui);letter-spacing:.16em;text-transform:uppercase;border:2.5px solid currentColor;padding:6px 10px;border-radius:4px}
@@ -898,7 +895,7 @@ kbd{border-radius:5px}
 .receipt{box-shadow:0 14px 30px -16px rgba(0,0,0,.35)}
 
 /* 3. Smoother rotated pieces: the stamp, the flourishes and the clippings draw with soft edges */
-.stamp,.flourish,.clip,.seal,.ceremony .cpage{backface-visibility:hidden;will-change:transform;outline:1px solid transparent}
+.stamp,.flourish,.clip,.ceremony .cpage{backface-visibility:hidden;will-change:transform;outline:1px solid transparent}
 .stamp{border-width:3px;border-radius:12px;filter:drop-shadow(0 0 .4px currentColor)}
 
 /* 4. Text: the small numbers move off thin Courier to a mono with better screen hinting; smoother rendering everywhere */

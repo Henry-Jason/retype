@@ -2403,12 +2403,19 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const seal = clean && n >= 10 && !test.survival ? (combo ? combo.name : "Perfect") : test.survival && change?.isBest && n >= 10 ? "New best" : "";
     const modChips = test.mods.length || test.sudden ? `<div class="modchips" aria-label="Modifiers">${[...(test.sudden ? ["sudden"] : []), ...test.mods].map((id) => `<i title="${esc(MODS[id].label)}">${MODS[id].short}</i>`).join("")}</div>` : "";
     const flourish = seal === "Perfect" ? flourishFor(test.lastResult?.id || String(no)) : "";
+    // A perfect galley (or a survival best) prints the stamp in gold instead of adding a separate badge
+    if (seal) {
+      stamp.cls += " gold";
+      if (combo && seal === combo.name) stamp.small = `✦ ${esc(combo.name)} · perfect`;
+      else if (seal === "New best") stamp.small += " · new best";
+      stamp.aria += seal === "New best" ? ", a new best" : `, ${seal === "Perfect" ? "perfect" : seal + ", perfect"}`;
+    }
     doneBand.innerHTML = `<div class="wrap doneIn">
       <div><div class="eyebrow">Galley ${no} · finished</div>
         <div class="dtitle">${esc(what)} in ${r.secs.toFixed(1)}s</div>
         <div class="dsub">${esc(sub)}</div>${badges ? `<div>${badges}</div>` : ""}${note}${clips ? `<div class="clips">${clips}</div>` : ""}
         <details class="more" id="doneMore"${more ? "" : " hidden"}><summary>Details</summary><div class="morebody">${more}</div></details></div>
-      <div class="stamps">${flourish}${seal ? `<div class="seal" aria-hidden="true"><span>${seal}</span></div>` : ""}<div class="stampcol"><div class="stamp${stamp.cls}" role="img" aria-label="${esc(stamp.aria)}"><b>${stamp.big}</b><span>${stamp.small}</span></div>${modChips}</div></div>
+      <div class="stamps">${flourish}<div class="stampcol"><div class="stamp${stamp.cls}" role="img" aria-label="${esc(stamp.aria)}"><b>${stamp.big}</b><span>${stamp.small}</span></div>${modChips}</div></div>
     </div>`;
     if (coach) $("#coachGo").onclick = () => runCoach(coach);
     doneBand.hidden = false;
