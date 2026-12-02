@@ -2,6 +2,16 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.8.6", date: "2026-12-02", title: "A round of visual fixes",
+    changes: [
+      "Fixed: chosen modifiers in the ✦ mods menu were underlined and squashed, borrowing the top bar's style.",
+      "Fixed: from Duos, picking Words, Time or Survival left you in Duos.",
+      "Fixed: the panel on the paper kept showing modifiers after you'd cleared them.",
+      "Duos: the swap rule and how often are one choice, and the two names moved to the line above the paper, so the bar fits on one line.",
+      "Smaller things: the till roll fades rows out at the top instead of cutting them in half, the room code box fits its hint, and the top bar's dropdowns are only as wide as what they show."
+    ]
+  },
+  {
     version: "0.8.5", date: "2026-12-02", title: "Tidier bar and desk",
     changes: [
       "The top bar keeps ✦ mods on the same line: when the window's narrow it tightens its spacing, then shortens a few labels.",

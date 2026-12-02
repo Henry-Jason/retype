@@ -267,10 +267,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     // the switch
     const modes = group("modes"); modes.setAttribute("role", "group"); modes.setAttribute("aria-label", "What to type");
     const tabBtn = (key, label, go) => { const b = btn(label, tab === key, () => { todayOpen = false; go(); }); modes.appendChild(b); return b; };
-    tabBtn("words", "Words", () => set({ mode: "words" }));
-    tabBtn("time", "Time", () => set({ mode: cfg.mode === "flow" ? "flow" : "time" }));
+    // the switch always leaves duos for an ordinary galley (set() would keep you in the tab you're in)
+    const go = (ch) => { Object.assign(cfg, ch); saveSettings(cfg); newTest({ kind: "normal" }); };
+    tabBtn("words", "Words", () => go({ mode: "words" }));
+    tabBtn("time", "Time", () => go({ mode: cfg.mode === "flow" ? "flow" : "time" }));
     tabBtn("quote", "Quote", () => newTest(quoteSource(test?.quote?.id)));
-    tabBtn("survival", "Survival", () => set({ mode: "survival" }));
+    tabBtn("survival", "Survival", () => go({ mode: "survival" }));
     tabBtn("code", "Code", () => newTest({ kind: "code", idx: test && test.code ? test.source.idx : 0 }));
     tabBtn("drill", "Drills", () => newTest({ kind: "drill" })).title = "Your slow and mistyped words, turning up more often";
     tabBtn("duo", "Duos", () => newTest(duoSource())).title = "Two of you, one keyboard, one galley: take turns";
@@ -403,27 +405,15 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     } else if (tab === "duo") {
       const duoSet = (ch) => { Object.assign(cfg, ch); saveSettings(cfg); newTest(duoSource()); };
       sep();
-      select("Swap rule", cfg.duoRule, Object.entries(RELAY.rules).filter(([, r]) => !r.online).map(([k, r]) => [k, r.label]), (v) => duoSet({ duoRule: v }));
-      if (cfg.duoRule === "time" || cfg.duoRule === "words") {
-        const g = group(); g.innerHTML = `<span class="lbl">every</span>`;
-        for (const v of RELAY.turns) g.appendChild(btn(cfg.duoRule === "time" ? `${v}s` : `${v}w`, cfg.duoTurn === v, () => duoSet({ duoTurn: v })));
-        if (cfg.duoRule === "time") { const c = btn("clean handoff", !!cfg.duoClean, () => duoSet({ duoClean: !cfg.duoClean })); c.dataset.short = "clean"; c.title = "Let the word in hand finish before the swap (off: a hard cut, mid-word)"; g.appendChild(c); }
-      }
+      // the rule and how often to swap, in one choice (like the duo boards)
+      const ruleOpts = [...RELAY.turns.map((v) => [`time:${v}`, `Relay, every ${v}s`]), ...RELAY.turns.map((v) => [`words:${v}`, `Word relay, every ${v}`]), ["tag:0", "Tag out"], ["split:0", "Split keyboard"]];
+      const cur = cfg.duoRule === "time" || cfg.duoRule === "words" ? `${cfg.duoRule}:${cfg.duoTurn}` : `${cfg.duoRule}:0`;
+      select("Swap rule", cur, ruleOpts, (v) => { const [rule, turn] = v.split(":"); duoSet({ duoRule: rule, ...(+turn ? { duoTurn: +turn } : {}) }); });
+      if (cfg.duoRule === "time") { const g = group(), c = btn("clean handoff", !!cfg.duoClean, () => duoSet({ duoClean: !cfg.duoClean })); c.dataset.short = "clean"; c.title = "Let the word in hand finish before the swap (off: a hard cut, mid-word)"; g.appendChild(c); }
       sep();
       const len = group();
       for (const v of RELAY.lengths.time) len.appendChild(btn(`${v}s`, cfg.duoMode === "time" && cfg.duoLength === v, () => duoSet({ duoMode: "time", duoLength: v })));
       for (const v of RELAY.lengths.words) len.appendChild(btn(`${v}w`, cfg.duoMode === "words" && cfg.duoLength === v, () => duoSet({ duoMode: "words", duoLength: v })));
-      sep();
-      const names = group("grp duonames");
-      cfg.duoNames.forEach((nm, i) => {
-        const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = 16; inp.value = nm; inp.className = `duoname p${i}`;
-        inp.setAttribute("aria-label", `Player ${i + 1}'s name`);
-        const commit = () => { const v = inp.value.trim().slice(0, 16) || `Player ${i + 1}`; if (v !== cfg.duoNames[i]) { cfg.duoNames = cfg.duoNames.map((x, j) => (j === i ? v : x)); saveSettings(cfg); updateTag(); drawHud(); } };
-        inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); commit(); focusInput(); } };
-        inp.onblur = commit;
-        names.appendChild(inp);
-        if (!i) names.insertAdjacentHTML("beforeend", `<span class="lbl">⇄</span>`);
-      });
       sep(); wordList(); extras();
     }
     if (tab !== "today" && tab !== "duo" && test?.source.kind !== "room") { sep(); modsPicker(group("grp modswrap")); }
@@ -890,7 +880,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     test.paceBest = !code && !quoteMode && !practice && !survival && !flow && source.kind === "normal"
       ? state.bests[modeKey({ kind: "normal", mode: o.mode, length: o.mode === "time" ? o.length : targets.length, list: o.list, punct: o.punct, nums: o.nums, sudden: o.sudden, mods })]?.score ?? null
       : null;
-    startReceipt(); renderCorrections(); renderConfig(); updateTag(); updateLive(); updateStanding();
+    startReceipt(); renderCorrections(); renderConfig(); updateTag(); updateLive(); drawHud(); updateStanding();
     measure(); placeCaret(true);
     if (source.kind === "room") setUpRace(source);
     else if (source.ghost) raceAgainst({ ...source.ghost, who: "your ghost" }); else wantBestGhost();
@@ -989,7 +979,20 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       tag.hidden = false;
       const d = test.duo, r = RELAY.rules[d.rule];
       const how = d.rule === "time" ? `swap every ${d.turn}s${d.clean ? ", clean handoffs" : ", hard cuts"}` : d.rule === "words" ? `swap every ${d.turn} words` : r.blurb.toLowerCase();
-      tag.innerHTML = `<span>Duos · <b class="p0">${esc(d.names[0])}</b> ⇄ <b class="p1">${esc(d.names[1])}</b> · ${esc(r.label)}: ${esc(how)} · ${esc(o2label(test.opts))}</span>`;
+      // the two names, editable right here (until the first key)
+      tag.innerHTML = `<span class="duonames">${d.names.map((n, i) => `<input type="text" class="duoname p${i}" maxlength="16" value="${esc(n)}" aria-label="Player ${i + 1}'s name">`).join(`<span>⇄</span>`)}</span><span>${esc(r.label)}: ${esc(how)} · ${esc(o2label(test.opts))}</span>`;
+      tag.querySelectorAll(".duoname").forEach((inp, i) => {
+        const commit = () => {
+          const v = inp.value.trim().slice(0, 16) || `Player ${i + 1}`; inp.value = v;
+          if (v === cfg.duoNames[i]) return;
+          cfg.duoNames = cfg.duoNames.map((x, j) => (j === i ? v : x)); saveSettings(cfg);
+          if (test.duo && !test.duo.online) { test.duo.names = cfg.duoNames.slice(0, 2); drawHud(); }
+        };
+        inp.disabled = test.startT != null || !!test.duo.online;
+        inp.onmousedown = (e) => e.stopPropagation();
+        inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); commit(); focusInput(); } };
+        inp.onblur = commit;
+      });
       return;
     }
     if (s.kind === "drill") {
@@ -1882,6 +1885,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       if (test.infinite) ticker = setInterval(() => { updateLive(); if (test.limit && elapsed() >= test.limit) finish(); if (test.survival) checkFloor(); }, 100);
       if (test.lock || test.dl || test.press || test.duo) { clearInterval(modTimer); modTimer = setInterval(modTick, 40); }
       if (test.lock) document.body.classList.add("locked");
+      tag.querySelectorAll(".duoname").forEach((i) => { i.disabled = true; });
     } else if (!test.gap && test.lastT != null) { dt = t - test.lastT; if (dt > 2000) dt = null; }
     test.lastT = t; test.gap = false;
     pencil.classList.remove("idle");

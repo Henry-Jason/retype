@@ -67,11 +67,11 @@ header.wrap{display:flex;align-items:baseline;justify-content:space-between;gap:
 .config{display:flex;gap:10px 22px;flex-wrap:wrap;align-items:center;font-size:14px}
 .grp{display:flex;align-items:baseline;gap:4px}
 .grp .lbl{color:var(--desk-muted);margin-right:6px}
-.grp button{background:none;border:0;padding:4px 5px;color:var(--desk-muted);cursor:pointer;font-size:14px;font-variant-numeric:tabular-nums}
-.grp button:hover{color:var(--desk-ink)}
-.grp button[aria-pressed="true"]{color:var(--desk-ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--desk-pencil);text-decoration-thickness:2px;text-underline-offset:5px}
-.grp input{width:58px;font:600 14px var(--ui);padding:3px 6px;border:1px solid var(--desk-line);border-radius:4px;background:var(--paper);color:var(--ink);-moz-appearance:textfield}
-.grp input::-webkit-inner-spin-button{-webkit-appearance:none}
+.grp > button{background:none;border:0;padding:4px 5px;color:var(--desk-muted);cursor:pointer;font-size:14px;font-variant-numeric:tabular-nums}
+.grp > button:hover{color:var(--desk-ink)}
+.grp > button[aria-pressed="true"]{color:var(--desk-ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--desk-pencil);text-decoration-thickness:2px;text-underline-offset:5px}
+.grp > input{width:58px;font:600 14px var(--ui);padding:3px 6px;border:1px solid var(--desk-line);border-radius:4px;background:var(--paper);color:var(--ink);-moz-appearance:textfield}
+.grp > input::-webkit-inner-spin-button{-webkit-appearance:none}
 .config .div{width:1px;height:16px;background:var(--desk-line)}
 .gear{display:flex;align-items:center;gap:6px;background:none;border:1px solid var(--desk-line);border-radius:6px;padding:5px 10px;color:var(--desk-ink);cursor:pointer;font-size:14px}
 .gear:hover{border-color:var(--desk-muted)}
@@ -920,7 +920,7 @@ html{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-o
 .config.tighter{gap:8px 8px}
 .config.tighter .div{display:none}
 .config.tighter .modsbtn .lbl{display:none}
-.config.tighter .grp button{padding:4px 4px}
+.config.tighter .grp > button{padding:4px 4px}
 
 /* Settings → Desk: the rows were stretched tall (a flex basis meant for width became height) */
 .setcard .opt:has(.desk) .txt{flex:none}
@@ -941,3 +941,20 @@ html{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-o
 .stamp.mini{animation:none;margin:0;padding:6px 14px 5px;transform:rotate(-6deg)}
 .stamp.mini b{font-size:24px}
 .stamp.mini span{font-size:10px}
+
+/* sweep fixes (v0.8.6) */
+/* the till roll: rows that scroll off the top fade out rather than being cut in half */
+.rows{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 28px);mask-image:linear-gradient(to bottom,transparent 0,#000 28px)}
+.receipt.done .rows{-webkit-mask-image:none;mask-image:none}
+/* the room code box fits its placeholder */
+.chin.code{width:14ch;min-width:120px}
+/* duos: the names sit in the line above the paper, editable until the first key */
+.tag .duonames{display:inline-flex;align-items:center;gap:6px}
+.tag .duoname{width:110px;font:600 13px var(--ui);padding:3px 7px;border:1px solid var(--desk-line);border-radius:var(--r-ctl,6px);background:var(--paper)}
+.tag .duoname.p0{color:var(--p0)}
+.tag .duoname.p1{color:var(--p1)}
+.tag .duoname:disabled{border-color:transparent;background:none;padding-inline:0;width:auto;field-sizing:content;opacity:1}
+/* selects in the top bar as wide as the choice showing, not the longest one (where the browser can) */
+.config .cfgsel{field-sizing:content;padding-right:4px}
+/* ✦ mods shows its count in a badge; no underline as well */
+.grp > button.modsbtn[aria-pressed="true"]{text-decoration:none}

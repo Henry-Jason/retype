@@ -174,7 +174,7 @@ export function renderStats(view, state, handlers) {
       ${rhythms.length >= 2 ? `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Rhythm over your last ${rhythms.length} galleys"><path class="l" d="${line}" vector-effect="non-scaling-stroke"></path></svg>` : ""}</div>`;
   }
 
-  let spark = `<div class="sub">Ranked galleys will show here.</div>`;
+  let spark = `<div class="sub">From your second ranked galley, a line of your scores shows here.</div>`;
   if (ranked.length >= 2) {
     const W = 600, H = 70, max = Math.max(...ranked.map((r) => r.score)) * 1.1 || 1;
     const X = (i) => (i / (ranked.length - 1)) * W, Y = (v) => H - (v / max) * (H - 6) - 2;

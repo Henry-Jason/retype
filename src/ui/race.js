@@ -64,7 +64,7 @@ export function renderRoom(view, ctx) {
         <div class="scard"><h2>Make a room</h2><div class="sub">You'll get a code and a link to send. You pick the galley; anyone in the room can race.</div>
           <div class="sactions"><button type="button" class="go primary" id="roomMake" ${ctx.busy ? "disabled" : ""}>Make a room</button></div></div>
         <div class="scard"><h2>Join a room</h2><div class="sub">Type the code a friend sent you, or paste their link.</div>
-          <form class="sactions" id="roomJoinForm"><input id="roomCode" class="chin code" maxlength="80" placeholder="e.g. KXQ7P" autocomplete="off" spellcheck="false"><button type="submit" class="go" ${ctx.busy ? "disabled" : ""}>Join</button></form></div>
+          <form class="sactions" id="roomJoinForm"><input id="roomCode" class="chin code" maxlength="80" placeholder="KXQ7P" autocomplete="off" spellcheck="false"><button type="submit" class="go" ${ctx.busy ? "disabled" : ""}>Join</button></form></div>
       </div>${err}`;
     view.querySelector("#roomMake").onclick = ctx.onCreate;
     view.querySelectorAll("[data-quick]").forEach((b) => b.onclick = () => ctx.onQuick(b.dataset.quick));
