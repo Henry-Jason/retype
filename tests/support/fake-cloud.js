@@ -4,8 +4,21 @@ import { screenQuote, submission, sharedId, existingVerdict, review, report, scr
 // account interface in a browser. Never part of a normal build.
 export function createFakeCloud() {
   const KEY = "retype-fake-cloud";
-  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { accounts: {}, results: {}, user: null }; } catch { return { accounts: {}, results: {}, user: null }; } };
-  const save = (d) => localStorage.setItem(KEY, JSON.stringify(d));
+  // galleys each have a key of their own, so two tabs finishing at once (a duos race) don't overwrite each other
+  const RES = "retype-fake-result:";
+  const load = () => {
+    let d;
+    try { d = JSON.parse(localStorage.getItem(KEY)) || { accounts: {}, results: {}, user: null }; } catch { d = { accounts: {}, results: {}, user: null }; }
+    d.results ??= {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(RES)) continue;
+      const [uid, id] = k.slice(RES.length).split("/");
+      try { (d.results[uid] ??= {})[id] ??= JSON.parse(localStorage.getItem(k)); } catch { /* skip */ }
+    }
+    return d;
+  };
+  const save = (d) => localStorage.setItem(KEY, JSON.stringify({ ...d, results: {} })); // galleys live under RES
   let listener = null;
   // ?as=Ana signs this tab in as its own player, for racing a friend room against another tab
   const as = new URLSearchParams(location.search).get("as");
@@ -18,7 +31,7 @@ export function createFakeCloud() {
     async rooms() { return (rooms ??= createFakeRooms()); },
     async getAccount(uid) { return load().accounts[uid] ?? null; },
     async foldAccount(uid, fn) { const d = load(); const next = fn(d.accounts[uid] ?? null); d.accounts[uid] = next; save(d); return next; },
-    async putResult(uid, r) { const d = load(); d.results[uid] ??= {}; d.results[uid][r.id] ??= r; save(d); },
+    async putResult(uid, r) { if (!localStorage.getItem(`${RES}${uid}/${r.id}`)) localStorage.setItem(`${RES}${uid}/${r.id}`, JSON.stringify(r)); },
     // ghosts as collectGhost would file them, from every fake player's saved galleys
     async ghostPool(mode) {
       const { poolEntry } = await import("../../src/core/racers.js");
@@ -36,7 +49,7 @@ export function createFakeCloud() {
       const r = screenName(raw);
       if (!r.ok && !fallback) throw Object.assign(new Error(r.reason), { code: "functions/invalid-argument" });
       const name = r.ok ? r.name : fallbackName(me.uid);
-      const d = load(); d.profiles ??= {}; d.profiles[me.uid] = { name }; save(d); return name;
+      const d = load(); d.profiles ??= {}; d.profiles[me.uid] = { ...(d.profiles[me.uid] || {}), name }; save(d); return name;
     },
     // the board as the Cloud Function would fill it, seeded with two rivals
     async dailyBoard(day) {
@@ -57,6 +70,44 @@ export function createFakeCloud() {
     async ppAbove(pp) { return (await this.ppBoard()).filter((r) => r.pp > pp).sort((a, b) => a.pp - b.pp)[0] || null; },
     async ppEntry(uid) { return (await this.ppBoard()).find((r) => r.uid === uid) || null; },
     async ppPlace(pp) { const b = await this.ppBoard(); return { place: b.filter((r) => r.pp > pp).length + 1, of: b.length }; },
+    // any board, worked out here from every fake player's galleys with the same rules the Cloud Functions use
+    async board(name, { n = 50, order = "score", country = "" } = {}) {
+      const B = await import("../../src/core/boards.js");
+      const d = load(), prof = d.profiles || {}, rivals = { r1: "IE", r2: "GB" };
+      const cc = (uid) => rivals[uid] || prof[uid]?.country || "";
+      let rows;
+      if (name === "pp") rows = (await this.ppBoard()).map((r) => ({ ...r, country: cc(r.uid) }));
+      else if (name.startsWith("daily-")) rows = (await this.dailyBoard(name.slice(6))).map((r) => ({ ...r, country: cc(r.uid) }));
+      else if (name === "nations") {
+        const by = {};
+        for (const r of await this.board("pp", { n: 1000, order: "pp" })) if (r.country) (by[r.country] ??= []).push(r);
+        rows = Object.entries(by).map(([c, ps]) => B.nationEntry(c, ps.sort((a, b) => b.pp - a.pp), ps.length));
+      } else if (name.startsWith("mode-")) {
+        const best = {};
+        for (const [uid, rs] of Object.entries(d.results || {})) for (const r of Object.values(rs)) {
+          const out = B.modeEntry({ uid, rid: r.id, result: r, name: prof[uid]?.name || "Typist", country: cc(uid), now: Date.now() });
+          if (out.ok && `mode-${out.key}` === name && B.beats(out.entry, best[uid])) best[uid] = out.entry;
+        }
+        rows = [{ uid: "r1", name: "Ana", country: "IE", wpm: 71, acc: 98.2, score: 68.5, ...(name.startsWith("mode-surv") ? { rank: 140068.5, words: 140 } : {}) }, ...Object.values(best)];
+      } else if (name.startsWith("duo-")) {
+        const runs = {}, best = {};
+        for (const [uid, rs] of Object.entries(d.results || {})) for (const r of Object.values(rs)) {
+          const out = B.duoSeat({ uid, rid: r.id, result: r, now: Date.now() });
+          if (out.ok && `duo-${out.key}` === name) ((runs[B.duoRunId(r)] ??= { rule: r.duo.rule, seats: {} }).seats[uid] = out.seat);
+        }
+        for (const run of Object.values(runs)) {
+          const [a, b] = Object.values(run.seats);
+          const e = B.duoEntry(a, b, Object.fromEntries(Object.keys(run.seats).map((u) => [u, prof[u]?.name || u.replace(/^u-/, "")])), run.rule);
+          if (e.ok && B.beats(e.entry, best[e.entry.id])) best[e.entry.id] = e.entry;
+        }
+        rows = Object.values(best);
+      } else rows = [];
+      if (country) rows = rows.filter((r) => r.country === country);
+      return rows.filter((r) => r[order] != null).sort((a, b) => b[order] - a[order]).slice(0, n);
+    },
+    async boardEntry(name, id) { return (await this.board(name, { n: 1000, order: name === "pp" || name === "nations" ? "pp" : "score" })).find((r) => (r.uid || r.id || r.cc) === id) || null; },
+    async boardPlace(name, order, value, country = "") { const b = await this.board(name, { n: 1000, order, country }); return { place: b.filter((r) => r[order] > value).length + 1, of: b.length }; },
+    async setCountry(country) { const d = load(); d.profiles ??= {}; d.profiles[me.uid] = { ...(d.profiles[me.uid] || {}), country }; save(d); return country; },
     async backfillPp() { const d = load(); d.backfilled = (d.backfilled || 0) + 1; save(d); return { already: false }; },
     // shared quotes, run through the same filter and rules the Cloud Functions use; the test
     // user is an admin, and two rivals have quotes live and waiting
@@ -102,7 +153,10 @@ export function createFakeCloud() {
     },
     async getSaved(uid) { return (load().saved || {})[uid] ?? null; },
     async foldSaved(uid, fn) { const d = load(); d.saved ??= {}; const next = fn(d.saved[uid] ?? null); d.saved[uid] = { v: 1, ...next, updated: Date.now() }; save(d); return next; },
-    async deleteAll(uid) { const d = load(); delete d.accounts[uid]; delete d.results[uid]; save(d); }
+    async deleteAll(uid) {
+      const d = load(); delete d.accounts[uid]; save(d);
+      for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith(`${RES}${uid}/`)) localStorage.removeItem(k); }
+    }
   };
 }
 

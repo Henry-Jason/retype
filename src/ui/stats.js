@@ -3,7 +3,8 @@ import { SLIPS, slipProfile } from "../core/slips.js";
 import { rhythmScore, packedTimes } from "../core/rhythm.js";
 import { streak, topWeak, dayKey, isRanked } from "../core/progress.js";
 import { RANKS, rankFrom, grade, PP_RULES } from "../core/pp.js";
-import { placeLine } from "./boards.js";
+import { placeLine, countryOptions } from "./boards.js";
+import { flag } from "../core/boards.js";
 import { LISTS } from "../core/words.js";
 import { SNIPPETS } from "../core/code.js";
 import { esc, fmtDuration } from "./util.js";
@@ -63,6 +64,8 @@ function accountCard(a) {
       <div><div class="big" style="font-size:22px">${esc(a.user.name || a.user.email)}</div><div class="sub">${esc(a.user.email)} · <i class="dot ${esc(a.sync)}"></i> ${status}</div></div></div>
     <div class="namerow"><label for="boardName" class="sub">Name on the boards</label>
       <input id="boardName" class="chin" maxlength="20" value="${esc(a.name || "")}" placeholder="2 to 20 characters"><button type="button" class="go" id="saveName">Save</button><span class="sub" id="nameMsg"></span></div>
+    <div class="namerow"><label for="boardCountry" class="sub">Country on the boards</label>
+      <select id="boardCountry" class="chin"><option value="">Not shown</option>${countryOptions().map(([cc, n]) => `<option value="${cc}"${cc === a.country ? " selected" : ""}>${flag(cc)} ${esc(n)}</option>`).join("")}</select><span class="sub" id="countryMsg">Puts a flag by your name, lets you filter boards by country, and counts you for it on the Countries board.</span></div>
     <div class="sub">Signing out keeps everything in your account; this browser starts fresh as a guest.</div>
     <div class="sactions"><button type="button" class="go" id="acctOut">Sign out</button></div></div>`;
 }
@@ -224,6 +227,8 @@ export function renderStats(view, state, handlers) {
   view.querySelector("#acctIn")?.addEventListener("click", handlers.onSignIn);
   view.querySelector("#acctOut")?.addEventListener("click", handlers.onSignOut);
   view.querySelector("#statsDaily").onclick = handlers.onDaily;
+  const cSel = view.querySelector("#boardCountry");
+  if (cSel && handlers.onCountry) cSel.onchange = async () => { const m = view.querySelector("#countryMsg"); m.textContent = "Saving…"; m.textContent = await handlers.onCountry(cSel.value); };
   const save = view.querySelector("#saveName");
   if (save) save.onclick = async () => {
     const msg = view.querySelector("#nameMsg");

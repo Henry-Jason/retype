@@ -2,6 +2,14 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.8.0", date: "2026-12-02", title: "More boards",
+    changes: [
+      "A board for each kind of galley: words (25, 50, 100) and time (15 to 120 seconds) on every word list, with or without punctuation, and survival by lives and floor. Your best goes on automatically, and the finish screen says where it put you.",
+      "Duo boards: a pair's best online relay of each kind. Both of your copies are checked from the keystrokes and have to agree.",
+      "Pick your country on the Stats page: a flag by your name, a filter on every board, and a Countries board adding up each country's top ten on PP."
+    ]
+  },
+  {
     version: "0.7.0", date: "2026-12-02", title: "Modifiers and duos",
     changes: [
       "✦ mods, at the end of the top bar: stack rules on a galley. Lockout, No backspace, Ink limit, Proofread, Deadline, Blind, Fog, Hidden, Faded caret, Mirror, five ways to change the words, and Typewriter, Night shift and Deadline press.",

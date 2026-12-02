@@ -14,12 +14,13 @@ import { syncAccount, pushGalley, forgetAccount, clearAccount, ensureProfile, en
 import { DEFAULTS, PRESETS, LIMITS, SLIDE, FS, FONTS, SETTINGS, saveSettings } from "./settings.js";
 import { CHANGELOG, VERSION, unseen } from "../data/changelog.js";
 import { playKey, playErr, playBell, playThunk, playTick, setSoft } from "./sound.js";
+import { modeBoardKey, modeBoardLabel } from "../core/boards.js";
 import { RELAY, turnOf, turnLeft, handOf, relaySummary, whoString, mayType, pairUp, seatOf, teamStandings } from "../core/relay.js";
 import { MODS, GROUPS, COMBOS, DEADLINE, LOCKOUT, cleanMods, toggleMod, modsFor, textMod, comboOf, inkFor, deadlineMs, modWords, modBonus } from "../core/mods.js";
 import { renderChart, drawChart } from "./chart.js";
 import { drawCard, downloadCard, drawRankCard } from "./share.js";
 import { renderStats, bestLabel } from "./stats.js";
-import { renderBoards, ordinal } from "./boards.js";
+import { renderBoards, ordinal, countryName } from "./boards.js";
 import { levelFrom } from "../core/levels.js";
 import { UNLOCKS, isUnlocked, needs, chosen, newlyUnlocked } from "../core/unlocks.js";
 import { headline, featById } from "../core/feats.js";
@@ -57,7 +58,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
 
   let state = progress;
   // accounts: cloud is the Firebase layer once loaded; user is who's signed in
-  let cloud = null, user = null, sync = "idle", syncError = "", boardName = "";
+  let cloud = null, user = null, sync = "idle", syncError = "", boardName = "", myCountry = "";
   let test, wordEls, cache, center, rows, ticker, idleTimer, editing = null, lastChart = null;
   const galleyNo = () => pad(state.totals.galleys + 1, 4);
   let notice = "";
@@ -530,6 +531,27 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     note.textContent = "The PP board hasn't caught up with this galley yet; it'll be there shortly.";
   }
 
+  // A galley of a preset kind: where it put you on that kind's board (the server checks it first)
+  async function showModePlace(result, band) {
+    if (!cloud?.boardEntry || !band) return;
+    const key = modeBoardKey(result), name = `mode-${key}`, order = result.mode === "survival" ? "rank" : "score";
+    const note = document.createElement("div"); note.className = "note"; note.textContent = `Checking this galley for the ${modeBoardLabel(key)} board…`;
+    band.appendChild(note);
+    for (let i = 0; i < 10; i++) {
+      await new Promise((ok) => setTimeout(ok, i ? 2000 : 1500));
+      if (!note.isConnected) return;
+      try {
+        const e = await cloud.boardEntry(name, user.uid);
+        if (e && (e.resultId === result.id || i >= 3)) {
+          const [all, home] = await Promise.all([cloud.boardPlace(name, order, e[order]), myCountry ? cloud.boardPlace(name, order, e[order], myCountry) : null]);
+          note.innerHTML = `${e.resultId === result.id ? "A new best on" : "Your best stands on"} the <a href="#boards">${esc(modeBoardLabel(key))}</a> board: ${ordinal(all.place)} of ${all.of}${home ? `, ${ordinal(home.place)} in ${esc(countryName(myCountry))}` : ""}.`;
+          return;
+        }
+      } catch { /* try again */ }
+    }
+    note.textContent = "The board hasn't caught up with this galley yet; look on the Boards page in a minute.";
+  }
+
   /* ---------- rivals ---------- */
   // Someone just above you on the PP board. Pass them and it's news; then there's a new one.
   const RIVAL_KEY = "retype-rival";
@@ -585,7 +607,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (room) await leaveRoom();
     if (!cloud) return;
     await cloud.signOut();
-    user = null; sync = "idle"; admin = false; shared = new Map(); queueCount = 0;
+    user = null; sync = "idle"; admin = false; shared = new Map(); queueCount = 0; myCountry = "";
     clearTimeout(savedTimer); forgetSaved(); myQuotes = []; favs = {}; deleted = {};
     await forgetAccount(store);
     state = await loadProgress(store);
@@ -605,6 +627,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         user = u;
         await runSync();
         try { boardName = await ensureProfile({ cloud: c, user: u }); } catch (e) { console.warn("Couldn't set up the board name", e); }
+        c.getProfile?.(u.uid).then((p) => { myCountry = p?.country || ""; }).catch(() => {});
         resumeRoom();
         ensurePpBoard({ cloud: c, uid: u.uid, state }).catch((e) => console.warn("Couldn't score older galleys for the PP board", e));
         if (c.isAdmin) { admin = await c.isAdmin(u.uid); refreshQueueCount(); }
@@ -2176,7 +2199,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         surv: test.survival ? { ...test.opts.surv, left: test.lives } : null, punct: !test.code && !test.quote && !!test.opts.punct, nums: !test.code && !test.quote && !!test.opts.nums, sudden: test.sudden,
         snippet: test.code ? test.snippet.id : test.quote ? test.quote.id : null, seed: test.seed, wordsDone: test.committed, lend: cfg.lendGhosts !== false,
         mods: test.mods, modOpts: test.dl ? { deadline: test.dl.pace } : null, forfeit: !!test.forfeit,
-        duo: test.duo ? { names: test.duo.names, rule: test.duo.rule, turn: test.duo.turn, clean: !!test.duo.clean, who: whoString(test.keys), ...(test.duo.online ? { online: { code: test.duo.online.code, round: test.duo.online.round, team: test.duo.online.tid } } : {}) } : null
+        duo: test.duo ? { names: test.duo.names, rule: test.duo.rule, turn: test.duo.turn, clean: !!test.duo.clean, who: whoString(test.keys), ...(test.duo.online ? { online: { code: test.duo.online.code, round: test.duo.online.round, team: test.duo.online.tid, uids: test.duo.online.team, seat: test.duo.seat } } : {}), ...(test.duo.partnerLeft || (test.duo.online && test.duo.solo) ? { solo: true } : {}) } : null
       }
     });
     test.lastResult = result;
@@ -2199,6 +2222,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
           // the finish band is drawn by now; only add to it if it's still this galley's
           if (next && (result.kind === "daily" || result.kind === "dsurv") && test === finished) showBoardPlace(result, moreBox());
           if (next && change?.inTop && test === finished) showPpPlace(result, moreBox());
+          if (next && modeBoardKey(result) && test === finished) showModePlace(result, moreBox());
         });
       }
     }
@@ -2678,15 +2702,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const back = () => { location.hash = ""; };
     const boardHandlers = {
       signedIn: !!user,
-      load: cloud?.dailyBoard ? async (which, n) => ({
-        rows: which === "pp" ? await cloud.ppBoard(n) : await cloud.dailyBoard(dayKey(Date.now()), n, which), me: user?.uid
-      }) : null,
-      place: cloud?.ppEntry && user ? async (which) => {
-        const day = dayKey(Date.now());
-        const entry = which === "pp" ? await cloud.ppEntry(user.uid) : await cloud.dailyEntry(day, user.uid, which);
-        if (!entry) return null;
-        const p = which === "pp" ? await cloud.ppPlace(entry.pp) : await cloud.dailyPlace(day, which === "dsurv" ? entry.rank : entry.score, which);
-        return { ...p, entry };
+      me: user?.uid, myCountry,
+      load: cloud?.board ? (name, opts) => cloud.board(name, opts) : null,
+      // where you are on a board (of one country, if given): your entry, then how many are above it
+      place: cloud?.boardEntry && user ? async (name, order, country = "") => {
+        const entry = await cloud.boardEntry(name, user.uid);
+        if (!entry || entry[order] == null || (country && entry.country !== country)) return null;
+        return { ...(await cloud.boardPlace(name, order, entry[order], country)), entry };
       } : null
     };
     if (page === "settings") {
@@ -2742,7 +2764,11 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
           else await store.clear();
           state = { ...emptyState(), profile: state.profile }; await store.set("profile", state.profile); updateStanding(); route();
         },
-        account: { enabled: accountsEnabled, user, sync, syncError, name: boardName },
+        account: { enabled: accountsEnabled, user, sync, syncError, name: boardName, country: myCountry },
+        onCountry: async (cc) => {
+          try { myCountry = await cloud.setCountry(cc); return cc ? "Saved. Your country shows on the boards from your next galley (and on the ones you're on, shortly)." : "Cleared."; }
+          catch (e) { return `Couldn't save (${e?.code || "error"}).`; }
+        },
         onRename: async (raw) => {
           const name = cleanName(raw);
           if (!name) return "Use 2 to 20 characters.";

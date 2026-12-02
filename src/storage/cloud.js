@@ -122,6 +122,31 @@ export async function createCloud(config, { emulators = false } = {}) {
       ]);
       return { place: above.data().count + 1, of: all.data().count };
     },
+    /**
+     * Any board: boards/{name}/entries, best first by `order` (pp, score or rank), optionally only
+     * one country's players. Names: "pp", "daily-2026-12-02", "mode-time60-200", "duo-time10-words25-200", "nations".
+     */
+    async board(name, { n = 50, order = "score", country = "" } = {}) {
+      const entries = F.collection(db, "boards", name, "entries");
+      const q = country ? F.query(entries, F.where("country", "==", country), F.orderBy(order, "desc"), F.limit(n)) : F.query(entries, F.orderBy(order, "desc"), F.limit(n));
+      return (await F.getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    async boardEntry(name, id) {
+      const s = await F.getDoc(F.doc(db, "boards", name, "entries", id));
+      return s.exists() ? { id: s.id, ...s.data() } : null;
+    },
+    /** Place for a value on a board (of one country's players, if given), and how many are on it. */
+    async boardPlace(name, order, value, country = "") {
+      const entries = F.collection(db, "boards", name, "entries");
+      const only = country ? [F.where("country", "==", country)] : [];
+      const [above, all] = await Promise.all([
+        F.getCountFromServer(F.query(entries, ...only, F.where(order, ">", value))),
+        F.getCountFromServer(F.query(entries, ...only))
+      ]);
+      return { place: above.data().count + 1, of: all.data().count };
+    },
+    /** Your country, through the setCountry function ("" clears it). */
+    setCountry: async (country) => (await call("setCountry", { country })).country,
     /** Ask the server to score the galleys this account had before PP existed (once). */
     backfillPp: () => call("backfillPp"),
 

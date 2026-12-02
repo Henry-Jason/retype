@@ -13,6 +13,7 @@ import { screenQuote, submission, existingVerdict, countToday, review, report, s
 import { onValueWritten } from "firebase-functions/v2/database";
 import { poolEntry } from "./shared/core/racers.js";
 import { verifyForBoard } from "./shared/core/verify.js";
+import { modeEntry, beats, duoSeat, duoEntry, duoRunId, pairId, cleanCountry, nationEntry, NATION_TOP } from "./shared/core/boards.js";
 
 initializeApp();
 // europe-west1 sits beside the eur3 Firestore database; the cap keeps a runaway from costing money
@@ -31,6 +32,7 @@ export const postDaily = onDocumentCreated("users/{uid}/results/{rid}", async (e
   const profile = await db.doc(`profiles/${uid}`).get();
   const out = boardEntry({ uid, rid, result, name: profile.exists ? safeName(profile.data().name, uid) : null, now: Date.now() });
   if (!out.ok) { logger.info("daily not posted", { uid, rid, reason: out.reason }); return; }
+  const cc = cleanCountry(profile.data()?.country); if (cc) out.entry.country = cc;
   const ref = db.doc(`boards/daily-${result.day}/entries/${uid}`);
   await db.runTransaction(async (tx) => {
     const cur = await tx.get(ref);
@@ -47,6 +49,7 @@ export const postDailySurvival = onDocumentCreated("users/{uid}/results/{rid}", 
   const profile = await db.doc(`profiles/${uid}`).get();
   const out = survivalEntry({ uid, rid, result, name: profile.exists ? safeName(profile.data().name, uid) : null, now: Date.now() });
   if (!out.ok) { logger.info("daily survival not posted", { uid, rid, reason: out.reason }); return; }
+  const cc = cleanCountry(profile.data()?.country); if (cc) out.entry.country = cc;
   const ref = db.doc(`boards/dsurv-${result.day}/entries/${uid}`);
   await db.runTransaction(async (tx) => {
     const cur = await tx.get(ref);
@@ -60,6 +63,7 @@ const nameOf = async (uid) => {
   const p = await db.doc(`profiles/${uid}`).get();
   return p.exists ? safeName(p.data().name, uid) : null;
 };
+const countryOf = async (uid) => cleanCountry((await db.doc(`profiles/${uid}`).get()).data()?.country);
 const ppRef = (uid) => db.doc(`boards/pp/entries/${uid}`);
 
 /**
@@ -72,10 +76,10 @@ export const postPp = onDocumentCreated("users/{uid}/results/{rid}", async (even
   const { uid, rid } = event.params;
   const out = ppPlay({ uid, rid, result, now: Date.now() });
   if (!out.ok) { if (!out.quiet) logger.info("galley not counted for PP", { uid, rid, reason: out.reason }); return; }
-  const name = await nameOf(uid);
+  const [name, country] = await Promise.all([nameOf(uid), countryOf(uid)]);
   await db.runTransaction(async (tx) => {
     const cur = await tx.get(ppRef(uid));
-    tx.set(ppRef(uid), nextEntry({ uid, cur: cur.exists ? cur.data() : null, plays: [out.play], name, now: Date.now() }));
+    tx.set(ppRef(uid), { ...nextEntry({ uid, cur: cur.exists ? cur.data() : null, plays: [out.play], name, now: Date.now() }), ...(country ? { country } : {}) });
   });
 });
 
@@ -104,10 +108,85 @@ export const backfillPp = onCall(async (req) => {
   return { pp: entry.pp, count: entry.count, already: false };
 });
 
-/** Clearing progress deletes the account document; the board entry and any ghosts go with it. */
+/* ---------- mode boards, duo boards, countries (shared/core/boards.js) ---------- */
+
+/** A galley of a preset kind, checked from its keystrokes, goes on that kind's board if it's your best there. */
+export const postModeBoard = onDocumentCreated("users/{uid}/results/{rid}", async (event) => {
+  const result = event.data?.data();
+  if (!result || result.kind !== "normal") return;
+  const { uid, rid } = event.params;
+  const [name, country] = await Promise.all([nameOf(uid), countryOf(uid)]);
+  const out = modeEntry({ uid, rid, result, name, country, now: Date.now() });
+  if (!out.ok) { if (!out.quiet) logger.info("galley not on a mode board", { uid, rid, reason: out.reason }); return; }
+  const ref = db.doc(`boards/mode-${out.key}/entries/${uid}`);
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(ref);
+    if (beats(out.entry, cur.exists ? cur.data() : null)) tx.set(ref, out.entry);
+  });
+});
+
+/**
+ * An online relay: each player's copy is checked and parked under the relay; once both halves are
+ * in and agree, the pair's entry goes on that kind of duo board if it's their best there.
+ */
+export const postDuoBoard = onDocumentCreated("users/{uid}/results/{rid}", async (event) => {
+  const result = event.data?.data();
+  if (!result || result.kind !== "duo") return;
+  const { uid, rid } = event.params;
+  const out = duoSeat({ uid, rid, result, now: Date.now() });
+  if (!out.ok) { if (!out.quiet) logger.info("relay not on a duo board", { uid, rid, reason: out.reason }); return; }
+  const run = db.doc(`duoRuns/${duoRunId(result)}`);
+  const seats = await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(run)).data()?.seats || {};
+    const next = { ...cur, [uid]: out.seat };
+    tx.set(run, { seats: next, at: Date.now() });
+    return next;
+  });
+  const [a, b] = out.seat.uids.map((u) => seats[u]);
+  if (!a || !b) return; // the other half isn't in yet
+  const names = Object.fromEntries(await Promise.all(out.seat.uids.map(async (u) => [u, await nameOf(u)])));
+  const e = duoEntry(a, b, names, result.duo.rule);
+  if (!e.ok) { logger.info("relay halves don't match", { run: run.id, reason: e.reason }); return; }
+  const ref = db.doc(`boards/duo-${out.key}/entries/${pairId(out.seat.uids)}`);
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(ref);
+    if (beats(e.entry, cur.exists ? cur.data() : null)) tx.set(ref, e.entry);
+  });
+});
+
+/** Your country, chosen on the Stats page (or "" to clear it). Shown by your name on every board. */
+export const setCountry = onCall(async (req) => {
+  const uid = req.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
+  const raw = String(req.data?.country || "");
+  const country = cleanCountry(raw);
+  if (raw && !country) throw new HttpsError("invalid-argument", "That isn't a country code.");
+  await db.doc(`profiles/${uid}`).set({ country }, { merge: true });
+  return { country };
+});
+
+/** The nations board: whenever a PP entry changes, its country (and the one it left) are added up again. */
+export const tallyNations = onDocumentWritten("boards/pp/entries/{uid}", async (event) => {
+  const before = cleanCountry(event.data?.before?.data()?.country), after = cleanCountry(event.data?.after?.data()?.country);
+  const changed = event.data?.before?.data()?.pp !== event.data?.after?.data()?.pp || before !== after;
+  if (!changed) return;
+  const entries = db.collection("boards/pp/entries");
+  await Promise.all([...new Set([before, after].filter(Boolean))].map(async (cc) => {
+    const [top, count] = await Promise.all([
+      entries.where("country", "==", cc).orderBy("pp", "desc").limit(NATION_TOP).get(),
+      entries.where("country", "==", cc).count().get()
+    ]);
+    const n = count.data().count, ref = db.doc(`boards/nations/entries/${cc}`);
+    if (!n) await ref.delete(); else await ref.set(nationEntry(cc, top.docs.map((d) => d.data()), n));
+  }));
+});
+
+/** Clearing progress deletes the account document; the board entries and any ghosts go with it. */
 export const clearPp = onDocumentDeleted("users/{uid}", async (event) => {
   const uid = event.params.uid;
   await ppRef(uid).delete();
+  const [mine, pairs] = await Promise.all([db.collectionGroup("entries").where("uid", "==", uid).get(), db.collectionGroup("entries").where("uids", "array-contains", uid).get()]);
+  await Promise.all([...mine.docs, ...pairs.docs].filter((d) => d.ref.parent.parent?.id !== "pp").map((d) => d.ref.delete()));
   await Promise.all(["words", "time", "quote", "survival"].map((m) => db.doc(`ghosts/${m}/runs/${uid}`).delete()));
 });
 
@@ -138,7 +217,7 @@ export const setName = onCall(async (req) => {
   const r = screenName(req.data?.name);
   if (!r.ok && !req.data?.fallback) throw new HttpsError("invalid-argument", r.reason);
   const name = r.ok ? r.name : fallbackName(uid);
-  await db.doc(`profiles/${uid}`).set({ name });
+  await db.doc(`profiles/${uid}`).set({ name }, { merge: true }); // keeps the country
   return { name };
 });
 
@@ -149,14 +228,16 @@ export const renameOnBoards = onDocumentWritten("profiles/{uid}", async (event) 
   const { uid } = event.params;
   const name = safeName(raw, uid);
   // a name that got past the check some other way: replace it, and this runs again with the new one
-  if (name !== raw) { await event.data.after.ref.set({ name }); return; }
-  const days = [0, 1].map((n) => new Date(Date.now() - n * DAY_MS).toISOString().slice(0, 10));
+  if (name !== raw) { await event.data.after.ref.set({ name }, { merge: true }); return; }
+  const country = cleanCountry(event.data.after.data().country);
   const quotes = await db.collection("quotes").where("uid", "==", uid).get();
-  const refs = [ppRef(uid), ...days.flatMap((day) => ["daily", "dsurv"].map((b) => db.doc(`boards/${b}-${day}/entries/${uid}`))), ...quotes.docs.map((d) => d.ref)];
-  await Promise.all(refs.map(async (ref) => {
-    const snap = await ref.get();
-    if (snap.exists && snap.data().name !== name) await ref.update({ name });
-  }));
+  // every board you're on (the PP board, the dailies, the mode boards), and your pairs on the duo boards
+  const [mine, pairs] = await Promise.all([db.collectionGroup("entries").where("uid", "==", uid).get(), db.collectionGroup("entries").where("uids", "array-contains", uid).get()]);
+  await Promise.all([
+    ...quotes.docs.filter((d) => d.data().name !== name).map((d) => d.ref.update({ name })),
+    ...mine.docs.filter((d) => d.data().name !== name || (d.data().country || "") !== country).map((d) => d.ref.update({ name, country })),
+    ...pairs.docs.map((d) => { const e = d.data(), names = e.uids.map((u, i) => (u === uid ? name : e.names?.[i] || "Anonymous typist")); return names.join() === (e.names || []).join() ? null : d.ref.update({ names }); })
+  ]);
 });
 
 /* ---------- shared quotes ---------- */

@@ -4,12 +4,13 @@ rules_version = '2';
 //   users/{uid}                  the account document (bests, weak words, streak days, totals, top plays)
 //   users/{uid}/results/{id}     one document per finished galley; never edited once written
 //   users/{uid}/saved/quotes     your own quotes and favourites, so they follow you between devices
-//   profiles/{uid}               a display name, public so boards can show it
+//   profiles/{uid}               a display name and country, public so boards can show them (set only by functions)
 //   boards/{board}/entries/{uid} leaderboard entries: anyone can read, only the Cloud Function
 //                                (functions/index.js) writes, after re-checking the galley
 //   quotes/{id}                  shared quotes: anyone can read approved ones, the submitter their
 //                                own, admins everything; only the Cloud Functions write
 //   admins/{uid}                 who reviews shared quotes; made by hand in the console
+//   duoRuns/{id}                 online relays waiting for both halves (functions only; closed to browsers)
 // Everything else is closed.
 service cloud.firestore {
   match /databases/{database}/documents {

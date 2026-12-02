@@ -864,3 +864,11 @@ body.nightshift.ended .stage{filter:none}
 .rseg span{font:500 10px var(--type);opacity:.9}
 .rseg.dropped::after{content:"";position:absolute;right:4px;top:4px;width:12px;height:10px;background:#2a0d0d;border-radius:50% 60% 45% 55%;transform:rotate(-12deg);box-shadow:3px 4px 0 -2px #2a0d0d}
 .blot{color:#5a1212}
+
+/* boards: picking a board, and flags */
+.boardpick{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:4px 0 2px}
+.boardpick[hidden]{display:none}
+.boardsel{border:1px solid var(--hairline);border-radius:6px;padding:4px 6px;color:var(--ink)}
+.boardsep{width:1px;height:18px;background:var(--hairline);margin:0 4px}
+.flag{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+#boardCountry{max-width:260px}
