@@ -915,3 +915,29 @@ html{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-o
 .seg .segnum::-webkit-inner-spin-button{opacity:.4}
 .seg .segnum:focus{outline:none;border-color:var(--desk-line);background:var(--paper);color:var(--desk-ink)}
 .seg .segnum.on{background:var(--paper);color:var(--desk-ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+/* the top bar, squeezed onto one line when the window's narrow (see fitConfig) */
+.config.tight{gap:10px 12px}
+.config.tighter{gap:8px 8px}
+.config.tighter .div{display:none}
+.config.tighter .modsbtn .lbl{display:none}
+.config.tighter .grp button{padding:4px 4px}
+
+/* Settings → Desk: the rows were stretched tall (a flex basis meant for width became height) */
+.setcard .opt:has(.desk) .txt{flex:none}
+/* and a sample of each, in the colours you've picked */
+.dprev{align-self:flex-start}
+.dprev.pen{position:relative;font:400 30px/1 var(--type);color:var(--todo);background:var(--paper);border:1px solid var(--hairline);border-radius:10px;padding:26px 18px 12px;display:flex;align-items:baseline}
+.dprev.pen .ok{color:var(--ink)}
+.dprev.pen .bad{position:relative;color:var(--pencil);text-decoration:line-through;text-decoration-thickness:2px}
+.dprev.pen .fix{position:absolute;left:50%;top:-.95em;transform:translateX(-50%);font:700 .8em/1 var(--hand);font-style:normal;color:var(--pencil)}
+.dprev.pen .caret{display:inline-block;width:3px;height:1.05em;background:var(--pencil);border-radius:2px;margin:0 2px 0 3px;align-self:center;order:2}
+.dprev.pen .todo{order:3}
+.dprev.receipt{display:flex;flex-direction:column;gap:2px;width:230px;padding:12px 16px 14px;font-size:12px;line-height:1.5;border-radius:0;box-shadow:0 8px 18px -12px rgba(0,0,0,.4)}
+.dprev.receipt b{letter-spacing:.3em;text-align:center}
+.dprev.receipt > span:not(.rr){text-align:center;opacity:.75;margin-bottom:4px}
+.dprev.receipt .rr{display:flex;justify-content:space-between}
+.dprev.receipt .rr.bad{color:var(--pencil);font-weight:700}
+.dprev.stampwrap{padding:6px 10px}
+.stamp.mini{animation:none;margin:0;padding:6px 14px 5px;transform:rotate(-6deg)}
+.stamp.mini b{font-size:24px}
+.stamp.mini span{font-size:10px}

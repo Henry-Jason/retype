@@ -320,8 +320,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     };
     const extras = () => {
       const g = group();
-      g.appendChild(btn("punctuation", !!cfg.punct, () => set({ punct: !cfg.punct })));
-      g.appendChild(btn("numbers", !!cfg.nums, () => set({ nums: !cfg.nums })));
+      const p = btn("punctuation", !!cfg.punct, () => set({ punct: !cfg.punct })); p.dataset.short = "punct."; g.appendChild(p);
+      const n = btn("numbers", !!cfg.nums, () => set({ nums: !cfg.nums })); n.dataset.short = "nums"; g.appendChild(n);
     };
     const wordList = () => select("Word list", cfg.list, [["200", "Top 200"], ["1k", "Top 1,000"], ["5k", "Top 5,000"], ["10k", "Top 10,000"]], (v) => {
       cfg.list = v; saveSettings(cfg);
@@ -407,7 +407,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       if (cfg.duoRule === "time" || cfg.duoRule === "words") {
         const g = group(); g.innerHTML = `<span class="lbl">every</span>`;
         for (const v of RELAY.turns) g.appendChild(btn(cfg.duoRule === "time" ? `${v}s` : `${v}w`, cfg.duoTurn === v, () => duoSet({ duoTurn: v })));
-        if (cfg.duoRule === "time") { const c = btn("clean handoff", !!cfg.duoClean, () => duoSet({ duoClean: !cfg.duoClean })); c.title = "Let the word in hand finish before the swap (off: a hard cut, mid-word)"; g.appendChild(c); }
+        if (cfg.duoRule === "time") { const c = btn("clean handoff", !!cfg.duoClean, () => duoSet({ duoClean: !cfg.duoClean })); c.dataset.short = "clean"; c.title = "Let the word in hand finish before the swap (off: a hard cut, mid-word)"; g.appendChild(c); }
       }
       sep();
       const len = group();
@@ -428,12 +428,26 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     }
     if (tab !== "today" && tab !== "duo" && test?.source.kind !== "room") { sep(); modsPicker(group("grp modswrap")); }
     renderNavs();
+    fitConfig();
   }
+  // Keep the bar on one line where it can: closer spacing first, then shorter labels (and ✦ alone for mods).
+  function fitConfig() {
+    const box = $("#config"); if (!box || !box.firstElementChild) return;
+    const wrapped = () => { const kids = [...box.children].filter((k) => k.offsetParent); if (kids.length < 2) return false; const a = kids[0].getBoundingClientRect(), z = kids.at(-1).getBoundingClientRect(); return z.top >= a.bottom - 2; };
+    box.classList.remove("tight", "tighter");
+    box.querySelectorAll("[data-short]").forEach((b) => { if (b.dataset.full) b.textContent = b.dataset.full; });
+    if (!wrapped()) return;
+    box.classList.add("tight");
+    if (!wrapped()) return;
+    box.classList.add("tighter");
+    box.querySelectorAll("[data-short]").forEach((b) => { b.dataset.full ||= b.textContent; b.textContent = b.dataset.short; b.title ||= b.dataset.full; });
+  }
+  addEventListener("resize", fitConfig);
   // ✦ mods: the modifiers, in a panel under the top bar. Toggling one starts the galley again with it.
   function modsPicker(g) {
     const on = cleanMods(cfg.mods), n = on.length + (cfg.sudden ? 1 : 0);
     const b = document.createElement("button"); b.type = "button"; b.className = "modsbtn";
-    b.innerHTML = `✦ mods${n ? ` <i class="badge">${n}</i>` : ""}`; b.setAttribute("aria-expanded", String(modsOpen)); b.setAttribute("aria-pressed", String(n > 0));
+    b.innerHTML = `✦<span class="lbl"> mods</span>${n ? ` <i class="badge">${n}</i>` : ""}`; b.setAttribute("aria-label", `Modifiers${n ? `, ${n} on` : ""}`); b.setAttribute("aria-expanded", String(modsOpen)); b.setAttribute("aria-pressed", String(n > 0));
     b.title = "Modifiers: optional rules to stack on a galley";
     b.onclick = () => { modsOpen = !modsOpen; todayOpen = false; renderConfig(); };
     g.appendChild(b);
@@ -672,7 +686,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const customBox = (s) => { const own = !s.options.some(([v]) => String(v) === String(cfg[s.key])); return `<input type="number" class="segnum${own ? " on" : ""}" data-ck="${s.key}" min="${s.custom[0]}" max="${s.custom[1]}" step="1" value="${own ? cfg[s.key] : ""}" placeholder="custom" aria-label="${s.label}: your own value, ${s.custom[0]} to ${s.custom[1]}">`; };
     // the desk: earned pencils, papers and inks; locked ones say what they need
     const have = deskHave();
-    const deskRow = (kind, title, help) => `<div class="opt" data-find="${find(title, help, "desk colour unlock")}"><div class="txt"><div class="t">${title}</div><div class="h">${help}</div></div><div class="seg desk" role="group" aria-label="${title}">` +
+    // a little sample of each, drawn with the live colours, so picking one shows it straight away
+    const PREVIEW = {
+      pencil: `<div class="dprev pen" aria-hidden="true"><span class="ok">type</span><span class="bad">w<i class="fix">r</i></span><span class="todo">iter</span><i class="caret"></i></div>`,
+      paper: `<div class="dprev receipt" aria-hidden="true"><b>CORRATYPE</b><span>GALLEY 0042 · 25 WORDS</span><span class="rr"><span>pencil</span><span>ok</span></span><span class="rr bad"><span>margin</span><span>1 MISS</span></span></div>`,
+      ink: `<div class="dprev stampwrap" aria-hidden="true"><div class="stamp grade clean mini"><b>SS</b><span>perfect</span></div></div>`
+    };
+    const deskRow = (kind, title, help) => `<div class="opt" data-find="${find(title, help, "desk colour unlock")}"><div class="txt"><div class="t">${title}</div><div class="h">${help}</div></div>${PREVIEW[kind]}<div class="seg desk" role="group" aria-label="${title}">` +
       UNLOCKS[kind].map((it) => {
         const open = isUnlocked(it, have), on = chosen(kind, cfg[kind], have).id === it.id;
         const sw = it.color ? `<i class="sw" style="background:${it.color}"></i>` : "";
