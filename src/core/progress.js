@@ -25,6 +25,14 @@ export function modeKey(r) {
 }
 function baseKey(r) {
   if (r.kind === "code") return `code:${r.snippet}`;
+  // duos on one keyboard: a pair's own bests, per rule and galley (online relays keep none)
+  if (r.kind === "duo") {
+    const d = r.duo || {};
+    if (d.online || !Array.isArray(d.names)) return null;
+    const pair = d.names.map((n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ")).sort().join(" & ");
+    const rule = d.rule === "time" || d.rule === "words" ? `${d.rule}${d.turn}` : d.rule;
+    return `duo:${pair}:${rule}:${r.mode === "time" ? `${r.length}s` : `${r.length}w`}:${r.list}`;
+  }
   if (r.kind === "quote") return `quote:${quoteBucket(r.length || 0)}`;
   if (r.kind !== "normal") return null;
   // survival: one best per number of lives, with regen and the speed floor kept apart too

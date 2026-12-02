@@ -32,6 +32,12 @@ export const bestLabel = (full) => {
   return mods ? `${base} · ${mods.split(",").map((m) => (MODS[m]?.label || m).toLowerCase()).join(" + ")}` : base;
 };
 const baseLabel = (key) => {
+  if (key.startsWith("duo:")) {
+    const [, pair, rule, len, list] = key.split(":");
+    const r = rule.match(/^(time|words)(\d+)$/), title = (x) => x.replace(/\b\w/g, (c) => c.toUpperCase());
+    const how = r ? (r[1] === "time" ? `relay every ${r[2]}s` : `relay every ${r[2]} words`) : rule === "tag" ? "tag out" : rule === "split" ? "split keyboard" : rule;
+    return [`duo · ${title(pair)}`, how, len.endsWith("s") ? `${len.slice(0, -1)} seconds` : `${len.slice(0, -1)} words`, (LISTS[list]?.label || list).toLowerCase()].join(" · ");
+  }
   if (key.startsWith("quote:")) return `quote · ${key.slice(6)}`;
   if (key.startsWith("survival ")) {
     const p = key.split(" ").slice(1), lives = parseInt(p[0], 10) || 3, floor = p.find((x) => x.startsWith("floor"));

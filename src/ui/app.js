@@ -14,6 +14,7 @@ import { syncAccount, pushGalley, forgetAccount, clearAccount, ensureProfile, en
 import { DEFAULTS, PRESETS, LIMITS, SLIDE, FS, FONTS, SETTINGS, saveSettings } from "./settings.js";
 import { CHANGELOG, VERSION, unseen } from "../data/changelog.js";
 import { playKey, playErr, playBell, playThunk, playTick, setSoft } from "./sound.js";
+import { RELAY, turnOf, turnLeft, handOf, relaySummary, whoString, mayType, pairUp, seatOf, teamStandings } from "../core/relay.js";
 import { MODS, GROUPS, COMBOS, DEADLINE, LOCKOUT, cleanMods, toggleMod, modsFor, textMod, comboOf, inkFor, deadlineMs, modWords, modBonus } from "../core/mods.js";
 import { renderChart, drawChart } from "./chart.js";
 import { drawCard, downloadCard, drawRankCard } from "./share.js";
@@ -243,6 +244,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (k === "quote") return "quote";
     if (k === "daily" || k === "dsurv") return "today";
     if (k === "drill") return "drill";
+    if (k === "duo") return "duo";
     if (k === "normal" && test.survival) return "survival";
     if (k === "normal") return cfg.mode === "flow" ? "time" : cfg.mode;
     return null; // practice, challenge: the tag says what it is
@@ -257,7 +259,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       b.setAttribute("aria-pressed", String(pressed)); b.onclick = (e) => { if (!stay) leavePage(); onclick(e); }; return b;
     };
     const group = (cls = "grp") => { const g = document.createElement("div"); g.className = cls; box.appendChild(g); return g; };
-    const fresh = () => newTest({ kind: "normal" });
+    const fresh = () => newTest(tab === "duo" ? duoSource() : { kind: "normal" });
     const set = (ch) => { Object.assign(cfg, ch); saveSettings(cfg); fresh(); };
     const tab = currentTab();
 
@@ -270,6 +272,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     tabBtn("survival", "Survival", () => set({ mode: "survival" }));
     tabBtn("code", "Code", () => newTest({ kind: "code", idx: test && test.code ? test.source.idx : 0 }));
     tabBtn("drill", "Drills", () => newTest({ kind: "drill" })).title = "Your slow and mistyped words, turning up more often";
+    tabBtn("duo", "Duos", () => newTest(duoSource())).title = "Two of you, one keyboard, one galley: take turns";
     const today = btn("Today ▾", tab === "today", () => { todayOpen = !todayOpen; renderConfig(); }, { stay: true });
     today.setAttribute("aria-expanded", String(todayOpen));
     const wrap = document.createElement("div"); wrap.className = "todaywrap"; wrap.appendChild(today); modes.appendChild(wrap);
@@ -321,7 +324,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     };
     const wordList = () => select("Word list", cfg.list, [["200", "Top 200"], ["1k", "Top 1,000"], ["5k", "Top 5,000"], ["10k", "Top 10,000"]], (v) => {
       cfg.list = v; saveSettings(cfg);
-      newTest({ kind: test && test.source.kind === "drill" ? "drill" : "normal" });
+      newTest(test?.source.kind === "duo" ? duoSource() : { kind: test && test.source.kind === "drill" ? "drill" : "normal" });
     });
 
     if (tab === "words" || tab === "time") {
@@ -396,8 +399,33 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     } else if (tab === "code") {
       sep();
       select("Script", test.source.idx, SNIPPETS.map((sn, i) => [i, `${i + 1}. ${sn.title}`]), (v) => newTest({ kind: "code", idx: +v }));
+    } else if (tab === "duo") {
+      const duoSet = (ch) => { Object.assign(cfg, ch); saveSettings(cfg); newTest(duoSource()); };
+      sep();
+      select("Swap rule", cfg.duoRule, Object.entries(RELAY.rules).filter(([, r]) => !r.online).map(([k, r]) => [k, r.label]), (v) => duoSet({ duoRule: v }));
+      if (cfg.duoRule === "time" || cfg.duoRule === "words") {
+        const g = group(); g.innerHTML = `<span class="lbl">every</span>`;
+        for (const v of RELAY.turns) g.appendChild(btn(cfg.duoRule === "time" ? `${v}s` : `${v}w`, cfg.duoTurn === v, () => duoSet({ duoTurn: v })));
+        if (cfg.duoRule === "time") { const c = btn("clean handoff", !!cfg.duoClean, () => duoSet({ duoClean: !cfg.duoClean })); c.title = "Let the word in hand finish before the swap (off: a hard cut, mid-word)"; g.appendChild(c); }
+      }
+      sep();
+      const len = group();
+      for (const v of RELAY.lengths.time) len.appendChild(btn(`${v}s`, cfg.duoMode === "time" && cfg.duoLength === v, () => duoSet({ duoMode: "time", duoLength: v })));
+      for (const v of RELAY.lengths.words) len.appendChild(btn(`${v}w`, cfg.duoMode === "words" && cfg.duoLength === v, () => duoSet({ duoMode: "words", duoLength: v })));
+      sep();
+      const names = group("grp duonames");
+      cfg.duoNames.forEach((nm, i) => {
+        const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = 16; inp.value = nm; inp.className = `duoname p${i}`;
+        inp.setAttribute("aria-label", `Player ${i + 1}'s name`);
+        const commit = () => { const v = inp.value.trim().slice(0, 16) || `Player ${i + 1}`; if (v !== cfg.duoNames[i]) { cfg.duoNames = cfg.duoNames.map((x, j) => (j === i ? v : x)); saveSettings(cfg); updateTag(); drawHud(); } };
+        inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); commit(); focusInput(); } };
+        inp.onblur = commit;
+        names.appendChild(inp);
+        if (!i) names.insertAdjacentHTML("beforeend", `<span class="lbl">⇄</span>`);
+      });
+      sep(); wordList(); extras();
     }
-    if (tab !== "today" && !test?.race) { sep(); modsPicker(group("grp modswrap")); }
+    if (tab !== "today" && tab !== "duo" && !test?.race) { sep(); modsPicker(group("grp modswrap")); }
     renderNavs();
   }
   // ✦ mods: the modifiers, in a panel under the top bar. Toggling one starts the galley again with it.
@@ -752,7 +780,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       mods, lock: mods.includes("lockout"), nobs: mods.includes("nobs"), proof: mods.includes("proof"), blind: mods.includes("blind"),
       fog: mods.includes("fog"), hidden: mods.includes("hidden"), typewriter: mods.includes("typewriter"), press: mods.includes("press") ? { by: null } : null,
       ink: mods.includes("ink") ? { left: 0, max: 0 } : null, dl: mods.includes("deadline") ? { pace: DEADLINE.paces.includes(source.deadline) ? source.deadline : cfg.deadlinePace, open: 0 } : null,
-      reopened: null, forfeit: false, lineChars: 0
+      reopened: null, forfeit: false, lineChars: 0,
+      // duos: whose turn it is (core/relay.js); online adds the room, the team and your seat
+      duo: source.kind === "duo" || source.duo ? { ...source.duo, names: source.duo?.names || cfg.duoNames.slice(0, 2), active: 0, slips: 0, owner: null, last: 0 } : null
     };
     if (test.ink) test.ink.left = test.ink.max = inkFor({ mode: where.mode, length: o.length, words: targets.length });
     if (test.press && !infinite) {
@@ -763,6 +793,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     for (const [cls, on] of [["blindmod", test.blind], ["hiddenmod", test.hidden], ["mirrormod", mods.includes("mirror")], ["nocaretmod", mods.includes("nocaret")], ["fogmod", test.fog]]) stage.classList.toggle(cls, !!on);
     stage.classList.remove("reveal");
     document.body.classList.toggle("nightshift", mods.includes("night"));
+    stage.classList.toggle("duo", !!test.duo); stage.classList.remove("baton"); stage.dataset.player = "0";
     setSoft(mods.includes("night"));
     document.body.classList.toggle("flow", flow);
     stage.classList.toggle("galley", test.layout === "galley");
@@ -832,6 +863,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     else if (s.kind === "challenge" || s.kind === "daily" || s.kind === "dsurv") newTest({ kind: "normal" });
     else if (s.kind === "practice") newTest({ ...s, seed: undefined, words: shuffleSpread(s.words, mulberry32(randomSeed())) });
     else if (s.kind === "drill") newTest({ kind: "drill" });
+    else if (s.kind === "duo") newTest(duoSource());
     else newTest({ ...s, seed: undefined });
   }
   function updateTag() {
@@ -875,6 +907,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       tag.hidden = false;
       tag.innerHTML = `<span>Race ${s.round} · room ${esc(s.code)} · ${esc(settingsLabel(test.opts))}</span><button type="button" id="exitTag">Room page</button>`;
       $("#exitTag").onclick = () => { location.hash = "room=" + s.code; };
+      return;
+    }
+    if (s.kind === "duo") {
+      tag.hidden = false;
+      const d = test.duo, r = RELAY.rules[d.rule];
+      const how = d.rule === "time" ? `swap every ${d.turn}s${d.clean ? ", clean handoffs" : ", hard cuts"}` : d.rule === "words" ? `swap every ${d.turn} words` : r.blurb.toLowerCase();
+      tag.innerHTML = `<span>Duos · <b class="p0">${esc(d.names[0])}</b> ⇄ <b class="p1">${esc(d.names[1])}</b> · ${esc(r.label)}: ${esc(how)} · ${esc(o2label(test.opts))}</span>`;
       return;
     }
     if (s.kind === "drill") {
@@ -944,7 +983,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     liveAcc.textContent = dark ? "?" : (acc === 100 ? "100" : acc.toFixed(1)) + "%";
     liveAcc.className = acc < 95 && !dark ? "dip" : "";
     liveStreak.textContent = dark ? "?" : test.streak;
-    if (test.mods.length || test.sudden) drawHud();
+    if (test.mods.length || test.sudden || test.duo) drawHud();
     liveProg.classList.remove("dip");
     const clock = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${pad(s % 60)}` : s);
     if (test.survival) {
@@ -1554,9 +1593,15 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function refuse(msg) { hud(esc(msg)); const el = $("#modHud"); if (el) flash(el, "nope"); playErr(cfg.errSound, keySound()); }
   function drawHud() {
     const el = $("#modHud"); if (!el || !test) return;
-    if ((!test.mods.length && !test.sudden) || test.ended) { el.hidden = true; return; }
+    if ((!test.mods.length && !test.sudden && !test.duo) || test.ended) { el.hidden = true; return; }
     el.hidden = false;
     const bits = [];
+    if (test.duo) {
+      const d = test.duo, ms = elapsed() * 1000;
+      const clock = d.rule === "time" && !d.solo && test.startT != null ? ` · ${Math.ceil(turnLeft(d.turn, ms).left / 1000)}s` : d.rule === "words" && !d.solo ? ` · ${d.turn - (test.committed % d.turn)} words` : "";
+      bits.push(`<span class="mduo">${d.names.map((n, i) => `<b class="p${i}${d.active === i ? " on" : ""}">${esc(n)}</b>`).join(" ⇄ ")}${clock}${d.solo ? " · solo" : ""}</span>`);
+    }
+    if (!test.mods.length && !test.sudden) { if (hudMsg && now() - hudMsgAt < 1800) bits.push(`<span class="mmsg">${hudMsg}</span>`); el.innerHTML = bits.join(""); return; }
     const combo = comboOf(test.mods);
     bits.push(`<span class="mtags">${combo ? `<b>✦ ${esc(combo.name)}</b> ` : ""}${[...(test.sudden ? ["sudden"] : []), ...test.mods].map((id) => `<i title="${esc(MODS[id].label)}">${MODS[id].short}</i>`).join("")}</span>`);
     if (test.lock) bits.push(test.startT == null ? `<span class="mlock">🔒 arms on your first key</span>` : test.lockWarn != null ? `<span class="mlock warn">🔒 back in ${test.lockWarn}s or it's a forfeit</span>` : `<span class="mlock">🔒 locked in</span>`);
@@ -1585,6 +1630,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       if (gone >= LOCKOUT.forfeitMs) { forfeit(away ? "left" : "idle"); return; }
       test.lockWarn = gone >= 4000 ? Math.ceil((LOCKOUT.forfeitMs - gone) / 1000) : null;
     }
+    if (test.duo) syncTurn(t);
     if (test.dl && test.pauseStart == null) {
       const lim = test.dl.open + deadlineMs(test.targets[test.cur], test.dl.pace) / 1000;
       if (elapsed(t) >= lim) { space(t, { at: lim }); if (test.ended) return; }
@@ -1595,6 +1641,40 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (test.ended) return;
     test.forfeit = why; test.died = true;
     finish();
+  }
+
+  /* ---------- duos ---------- */
+  // Whose turn it is (core/relay.js). Each key is tagged with who typed it; the pencil and the
+  // letters take that player's colour; the progress line pulses the next one's in a timed turn's last two seconds.
+  function duoWho(ch, t) {
+    const d = test.duo; if (!d) return undefined;
+    if (d.rule === "split") { const h = handOf(ch); if (h != null) d.last = h; if (d.active !== d.last) { d.active = d.last; onSwap(); } return d.last; }
+    syncTurn(t);
+    return d.active;
+  }
+  function syncTurn(t) {
+    const d = test.duo; if (!d || d.rule === "split" || test.ended) return;
+    const ms = test.startT == null ? 0 : elapsed(t) * 1000;
+    const owner = d.clean && test.typed[test.cur]?.length ? d.owner : null;
+    const a = d.solo ? d.seat ?? 0 : turnOf({ rule: d.rule, turn: d.turn, ms, committed: test.committed, slips: d.slips, clean: d.clean, owner });
+    if (d.rule === "time" && !d.solo) {
+      const { left, warn } = turnLeft(d.turn, ms);
+      stage.classList.toggle("baton", warn && test.startT != null && !(d.clean && owner != null && left > d.turn * 1000 - 50));
+      stage.dataset.next = String(1 - a);
+    }
+    if (a !== d.active) { d.active = a; onSwap(); }
+  }
+  function onSwap() {
+    const d = test.duo;
+    stage.dataset.player = String(d.active);
+    stage.classList.remove("baton");
+    if (test.startT != null && d.rule !== "split") { playTick(); hud(`<b class="p${d.active}">${esc(d.names[d.active])}</b>'s turn`); flash(stage, "swap"); }
+    drawHud();
+  }
+  // the relay strip on the finish band: each spell at the keys, in its player's colour, with an ink blot on the one that dropped it
+  function relayStrip(sum, names, secs) {
+    const total = Math.max(secs, 0.1);
+    return `<div class="relay" aria-label="Relay strip">${sum.segs.map((x, i) => `<div class="rseg p${x.p}${i === sum.dropped ? " dropped" : ""}" style="flex:${Math.max(0.6, (x.secs / total) * 100).toFixed(2)}" title="${esc(names[x.p])}: ${x.secs.toFixed(1)}s, ${Math.round(x.wpm)} wpm, ${x.slips} ${x.slips === 1 ? "slip" : "slips"}"><b>${esc(names[x.p])}</b><span>${Math.round(x.wpm)} wpm${x.slips ? ` · ${x.slips}✗` : ""}</span></div>`).join("")}</div>`;
   }
 
   /* ---------- timing ---------- */
@@ -1615,7 +1695,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         metro = setInterval(() => { if (!test.ended && test.pauseStart == null) playTick(); }, beatMs(cfg.pace));
       }
       if (test.infinite) ticker = setInterval(() => { updateLive(); if (test.limit && elapsed() >= test.limit) finish(); if (test.survival) checkFloor(); }, 100);
-      if (test.lock || test.dl || test.press) { clearInterval(modTimer); modTimer = setInterval(modTick, 40); }
+      if (test.lock || test.dl || test.press || test.duo) { clearInterval(modTimer); modTimer = setInterval(modTick, 40); }
       if (test.lock) document.body.classList.add("locked");
     } else if (!test.gap && test.lastT != null) { dt = t - test.lastT; if (dt > 2000) dt = null; }
     test.lastT = t; test.gap = false;
@@ -1660,19 +1740,22 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const pos = typed.length, exp = pos < tgt.length ? tgt[pos] : null, ok = ch === exp;
     if (!ok && cfg.stop === "letter" && !test.sudden && !test.survival && !test.blind && !test.dl) {
       // the miss still counts, but you can't move on until the right key
-      const dt = stamp(t);
-      test.keys.push({ w, pos, exp, ch, ok: false, dt, at: elapsed(t) });
+      const dt = stamp(t), p = duoWho(ch, t);
+      test.keys.push({ w, pos, exp, ch, ok: false, dt, at: elapsed(t), p });
       test.total++; test.werr[w]++; test.gap = true;
+      if (test.duo?.rule === "tag") { test.duo.slips++; syncTurn(t); }
       if (exp != null) flash(wordEls[w].children[pos], "nope"); else flash(wordEls[w], "nope");
       playErr(cfg.errSound, keySound()); updateLive();
       return;
     }
-    const dt = stamp(t);
+    const dt = stamp(t), p = duoWho(ch, t);
+    if (test.duo && !typed.length) test.duo.owner = test.duo.active; // clean handoff: this word is theirs to finish
     test.typed[w] = typed + ch;
-    test.keys.push({ w, pos, exp, ch, ok, dt, at: elapsed(t) });
+    test.keys.push({ w, pos, exp, ch, ok, dt, at: elapsed(t), p });
     test.total++; if (ok) test.okKeys++; else test.werr[w]++;
+    if (!ok && test.duo?.rule === "tag") { test.duo.slips++; syncTurn(t); } // you slipped: your partner's turn
     if (exp != null) {
-      if (ok) setLetter(w, pos, "ok", exp);
+      if (ok) setLetter(w, pos, test.duo ? `ok p${p}` : "ok", exp);
       else setLetter(w, pos, "bad", ch === " " ? "·" : ch, exp === " " ? "␣" : exp); // what you typed, struck through, the right letter above
     } else {
       const s = document.createElement("span"); s.className = "l extra"; s.textContent = ch === " " ? "·" : ch; wordEls[w].appendChild(s); measure();
@@ -1691,8 +1774,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const dt = stamp(t), ok = typed === tgt, missed = Math.max(0, tgt.length - typed.length);
     // the space itself is only a mistake when it skips letters; a wrong letter was already counted
     const keyOk = missed === 0;
-    const at = forced ? forced.at : elapsed(t);
-    test.keys.push({ w, pos: typed.length, exp: " ", ch: " ", ok: keyOk, dt, space: true, missed, at });
+    const at = forced ? forced.at : elapsed(t), p = duoWho(" ", t);
+    test.keys.push({ w, pos: typed.length, exp: " ", ch: " ", ok: keyOk, dt, space: true, missed, at, p });
+    if (test.duo) { test.duo.owner = null; if (!keyOk && test.duo.rule === "tag") test.duo.slips++; }
     test.reopened = null;
     if (test.dl) test.dl.open = at; // the next word's window opens now
     if (forced) { flash(wordEls[w], "nope"); hud(`Too slow: <b>${esc(tgt)}</b> went to press`); }
@@ -1711,6 +1795,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     test.cur++;
     ensureMore(); maybeShift(); placeCaret(); updateLive();
     if (test.survival) milestones();
+    if (test.duo) syncTurn(t);
   }
   /* ---------- the clean ladder ---------- */
   // After each word: a rung up, back to the bottom, or retired; at the end of a round, the next one.
@@ -1863,7 +1948,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       else setLetter(w, p, "", tgt[p]);
     }
     test.typed[w] = next;
-    test.keys.push({ bs: true, at: elapsed(t) });
+    test.keys.push({ bs: true, at: elapsed(t), p: duoWho("", t) });
     test.lastT = t; test.gap = true;
     if (removedExtra) measure();
     playKey(keySound()); placeCaret();
@@ -1941,6 +2026,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function nextFromResults() {
     if (test.race) { location.hash = room ? "room=" + room.code : "room"; return; }
     if (test.code || test.quote) { fresh(); return; }
+    if (test.source.kind === "duo") { newTest(duoSource()); return; }
     newTest({ kind: test.source.kind === "drill" ? "drill" : "normal" });
   }
   async function finish(t) {
@@ -1969,7 +2055,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         list: test.code || test.quote || test.survival ? null : test.opts.list,
         surv: test.survival ? { ...test.opts.surv, left: test.lives } : null, punct: !test.code && !test.quote && !!test.opts.punct, nums: !test.code && !test.quote && !!test.opts.nums, sudden: test.sudden,
         snippet: test.code ? test.snippet.id : test.quote ? test.quote.id : null, seed: test.seed, wordsDone: test.committed, lend: cfg.lendGhosts !== false,
-        mods: test.mods, modOpts: test.dl ? { deadline: test.dl.pace } : null, forfeit: !!test.forfeit
+        mods: test.mods, modOpts: test.dl ? { deadline: test.dl.pace } : null, forfeit: !!test.forfeit,
+        duo: test.duo ? { names: test.duo.names, rule: test.duo.rule, turn: test.duo.turn, clean: !!test.duo.clean, who: whoString(test.keys), ...(test.duo.online ? { online: { code: test.duo.online.code, round: test.duo.online.round, team: test.duo.online.tid } } : {}) } : null
       }
     });
     test.lastResult = result;
@@ -2004,7 +2091,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   function showDone(r, change, no, earlierDailies) {
     const n = test.committed, clean = r.errors === 0 && r.corrections === 0 && !test.died;
     const unit = test.code ? (n === 1 ? "line" : "lines") : n === 1 ? "word" : "words";
-    const what = test.code ? `${test.snippet.title} · ${n} ${unit}` : `${n} ${unit}`;
+    const what = test.code ? `${test.snippet.title} · ${n} ${unit}` : test.duo ? `${test.duo.names.join(" & ")} · ${n} ${unit}` : `${n} ${unit}`;
     const marks = test.corrections.length;
     let stamp;
     if (test.survival) stamp = { cls: test.died ? "" : " grade clean", big: String(n), small: test.died ? "words survived" : test.committed >= SURVIVAL.maxWords ? "the whole roll" : "words, still standing", aria: `Survived ${n} words` };
@@ -2040,6 +2127,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       sub = !l.left.length ? `Ladder cleared: all ${l.retired.length} words retired in ${l.round} rounds.` : `${l.retired.length} retired, ${l.left.length} still climbing after ${l.round} rounds (${l.left.map((x) => x.word).join(", ")}).`;
     }
     let note = "", more = ""; // note: what matters now; more: tucked under Details
+    if (test.duo && test.committed && test.duo.rule !== "sync") {
+      const d = test.duo, sum = relaySummary(test.keys, r.secs, { rule: d.rule, turn: d.turn }), [a, b] = sum.players;
+      const pl = (n, w) => `${n} ${n === 1 ? w : w + "s"}`;
+      note += relayStrip(sum, d.names, r.secs);
+      const lead = d.rule === "split" ? `Split keyboard: ${esc(d.names[0])} typed ${Math.round((sum.segs[0].share || 0) * 100)}% of the keys` : `${pl(sum.segs.length, "spell")} at the keys`;
+      note += `<div class="note">${lead}: ${esc(d.names[0])} ${Math.round(a.wpm)} wpm at ${a.acc.toFixed(1)}%, ${esc(d.names[1])} ${Math.round(b.wpm)} wpm at ${b.acc.toFixed(1)}%.${sum.dropped != null ? ` <span class="blot">●</span> ${esc(d.names[sum.segs[sum.dropped].p])} dropped it (${pl(sum.segs[sum.dropped].slips, "slip")} in ${d.rule === "split" ? "their half" : "one spell"}).` : " Nobody dropped it."}</div>`;
+    }
     if (test.blind && test.committed) note += `<div class="note">The reveal: ${r.errors ? `${r.errors} ${r.errors === 1 ? "slip" : "slips"} you didn't see${marks ? `, ${marks} ${marks === 1 ? "word" : "words"} left wrong` : ""}` : "not one slip, and you couldn't even see"}.</div>`;
     if (test.press?.by != null && test.committed && !test.died) { const d = test.press.by - r.secs; note += `<div class="note">${d >= 0 ? `Made the print run with ${Math.round(d)}s to spare.` : `Missed the print run by ${Math.ceil(-d)}s. The editor is not happy.`}</div>`; }
     if (test.dl && test.committed) { const late = test.keys.filter((k) => k.space && k.missed && k.w != null && test.typed[k.w] !== test.targets[k.w]).length; if (late) more += `<div class="note">Deadline at ${test.dl.pace} wpm: ${late} ${late === 1 ? "word" : "words"} went out unfinished or wrong.</div>`; }
@@ -2277,7 +2371,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       ? `<div class="card"><h3>Next quote</h3><p>Another ${cfg.quoteLen === "any" ? "" : cfg.quoteLen + " "}quote at random.</p><button class="go" id="btnNext">Start <kbd>tab</kbd></button></div>
          <div class="card"><h3>Type it again</h3><p>The same quote, now you know where it bites.</p><button class="go" id="btnAgain">Start <kbd>esc</kbd></button></div>
          ${keepable ? `<div class="card"><h3>Keep this quote</h3><p>Add it to your own quotes.</p><button class="go" id="btnKeep">Add to yours</button></div>` : ""}`
-      : `<div class="card"><h3>Next galley</h3><p>${test.source.kind === "drill" ? "Another drill, built from your weak words as they stand now." : test.survival ? `Another survival run, ${esc(survivalLabel(test.opts.surv))}.` : `A fresh ${modeLabel} galley.`}</p>
+      : `<div class="card"><h3>Next galley</h3><p>${test.source.kind === "duo" ? "Another relay, same two, fresh words." : test.source.kind === "drill" ? "Another drill, built from your weak words as they stand now." : test.survival ? `Another survival run, ${esc(survivalLabel(test.opts.surv))}.` : `A fresh ${modeLabel} galley.`}</p>
           <button class="go" id="btnNext">Start <kbd>tab</kbd></button></div>`;
     during.hidden = true; after.hidden = false;
     after.innerHTML = `
@@ -2423,6 +2517,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       catch { out.focus(); out.select(); btn.textContent = "Copy the link below"; }
       setTimeout(() => { if (btn.isConnected) btn.textContent = "Copy link"; }, 2500);
     };
+  }
+
+  /* ---------- duos on one keyboard ---------- */
+  function duoSource() {
+    return { kind: "duo", duo: { rule: RELAY.rules[cfg.duoRule] && !RELAY.rules[cfg.duoRule].online ? cfg.duoRule : "time", turn: RELAY.turns.includes(cfg.duoTurn) ? cfg.duoTurn : 10, clean: !!cfg.duoClean },
+      opts: { mode: cfg.duoMode === "words" ? "words" : "time", length: cfg.duoLength || 60, list: cfg.list, punct: cfg.punct, nums: cfg.nums, sudden: false } };
   }
 
   /* ---------- daily and challenges ---------- */
