@@ -8,6 +8,7 @@
 import W200 from "../data/words-200.js";
 import W1K from "../data/words-1k.js";
 import W10K from "../data/words-10k.js";
+import { modBonus, modsRanked } from "./mods.js";
 
 export const PP_RULES = {
   base: 100,          // 100 wpm, 100%, average top-1,000 words, 50 words long → 100 PP
@@ -42,9 +43,10 @@ export const RANKS = [
   { name: "Fourth estate", min: 11000 }
 ];
 
-/** Ordinary galleys count: plain, mixed, the daily, challenge links and friend-room races, by words or time. */
+/** Ordinary galleys count: plain, mixed, the daily, challenge links and friend-room races, by words or time.
+ *  Not sudden death, a forfeit (Lockout) or an unranked modifier (Mirror). */
 export const countsForPp = (r) =>
-  ["normal", "mix", "daily", "challenge", "room"].includes(r.kind) && (r.mode === "words" || r.mode === "time") && !r.sudden && (r.wordsDone || 0) >= PP_RULES.minWords;
+  ["normal", "mix", "daily", "challenge", "room"].includes(r.kind) && (r.mode === "words" || r.mode === "time") && !r.sudden && (r.wordsDone || 0) >= PP_RULES.minWords && modsRanked(r);
 
 /* ---------- how hard the words were ---------- */
 
@@ -107,7 +109,9 @@ export function ppFor(result, over = null) {
   const d = difficulty((result.targets || []).slice(0, words));
   if (!d.ok) return d;
   const wpm = over ? over.wpm : result.wpm, acc = over ? over.acc : result.acc;
-  return { ok: true, pp: ppFrom({ wpm, acc, diff: d.value, words }), diff: d.value, words };
+  // modifiers with a bonus pay it only when the keystrokes show they were kept to (core/mods.js)
+  const bonus = result.mods?.length ? modBonus(result) : { mult: 1, ids: [] };
+  return { ok: true, pp: ppFrom({ wpm, acc, diff: d.value, words }) * bonus.mult, diff: d.value, words, mult: bonus.mult, bonusMods: bonus.ids };
 }
 
 /* ---------- the total ---------- */
@@ -115,7 +119,8 @@ export function ppFor(result, over = null) {
 /** What's kept of each counted galley, best first. */
 export const playOf = (r, pp) => ({
   id: r.id, pp: Math.round(pp * 100) / 100, at: r.at, wpm: Math.round(r.wpm * 10) / 10, acc: Math.round(r.acc * 100) / 100,
-  kind: r.kind, mode: r.mode, length: r.length ?? null, list: r.list ?? null
+  kind: r.kind, mode: r.mode, length: r.length ?? null, list: r.list ?? null,
+  ...(r.mods?.length ? { mods: r.mods.slice(0, 20) } : {})
 });
 
 /** Add a play to a top list (one per galley), best first, cut to PP_RULES.top. */

@@ -21,6 +21,10 @@ export function buildResult({ id, userId, at, session, stats, meta }) {
     snippet: meta.snippet ?? null, seed: meta.seed ?? null,
     ...(meta.surv ? { surv: meta.surv } : {}), // survival: { lives, regen, floor, left }
     ...(meta.lend === false ? { lend: false } : {}), // not to be raced as a quick-race ghost (core/racers.js)
+    ...(meta.mods?.length ? { mods: meta.mods } : {}), // modifiers (core/mods.js); sudden death stays in `sudden`
+    ...(meta.modOpts ? { modOpts: meta.modOpts } : {}), // { deadline: pace }
+    ...(meta.forfeit ? { forfeit: true } : {}),       // Lockout: left or went idle before the end
+    ...(meta.duo ? { duo: meta.duo } : {}),           // a relay for two (core/relay.js)
     wpm: stats.wpm, raw: stats.raw, acc: stats.acc, score: score(stats.wpm, stats.acc),
     errors: stats.errors, fixes: stats.corrections, keyCount: stats.keys, secs: stats.secs,
     bestStreak: stats.best, wordsDone: meta.wordsDone, clean: stats.errors === 0 && stats.corrections === 0,

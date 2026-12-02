@@ -755,3 +755,76 @@ body.typing-now .whatsnew:hover{opacity:1}
 .setcard .opt:has(.desk){flex-direction:column;align-items:flex-start;gap:10px}
 .setcard .opt:has(.desk) .txt{max-width:none}
 .setcard .opt:has(.desk) .seg{justify-content:flex-start;align-self:flex-start}
+
+/* ---------- modifiers ---------- */
+.modswrap{position:relative}
+.modsbtn{background:none;border:0;padding:4px 5px;color:var(--desk-muted);cursor:pointer;font:600 14px var(--ui)}
+.modsbtn:hover,.modsbtn[aria-expanded="true"]{color:var(--desk-ink)}
+.modsbtn[aria-pressed="true"]{color:var(--desk-ink)}
+.modsbtn .badge{font-style:normal;font:700 11px var(--ui);background:var(--pencil);color:var(--on-pencil);border-radius:9px;padding:1px 6px;margin-left:2px}
+.modspanel{position:absolute;top:calc(100% + 8px);right:0;z-index:20;width:min(560px,calc(100vw - 40px));background:var(--paper);color:var(--ink);border:1px solid var(--desk-line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.mgroup h4{margin:0 0 6px;font:600 11px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted)}
+.mchips{display:flex;flex-wrap:wrap;gap:6px}
+.mchip{display:flex;flex-direction:column;align-items:flex-start;gap:1px;background:none;border:1px solid var(--hairline);border-radius:7px;padding:5px 9px;color:var(--ink);cursor:pointer;text-align:left}
+.mchip b{font:600 13px var(--ui)}
+.mchip small{font:500 11px var(--type);color:var(--ink-muted)}
+.mchip:hover:not([disabled]){border-color:var(--ink-muted)}
+.mchip[aria-pressed="true"]{border-color:var(--pencil);background:color-mix(in srgb,var(--pencil) 10%,transparent)}
+.mchip[aria-pressed="true"] b{color:var(--pencil)}
+.mchip[disabled]{opacity:.35;cursor:not-allowed}
+.mfoot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;border-top:1px solid var(--hairline);padding-top:10px;font-size:13px}
+.mfoot .sub{color:var(--ink-muted)}
+.mcombo{font:800 13px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--pencil)}
+
+/* the modifiers panel on the paper */
+.modhud{position:absolute;z-index:2;left:max(16px, calc((100% - 1132px) / 2));top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font:600 12px var(--ui);color:var(--ink-muted);pointer-events:none;max-width:calc(100% - 32px)}
+.modhud[hidden]{display:none}
+.galley .modhud{top:6px}
+.modhud .mtags{display:flex;gap:4px;align-items:center}
+.modhud .mtags b{font:800 11px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--pencil)}
+.modhud .mtags i,.modchips i{font:700 10px var(--type);font-style:normal;letter-spacing:.06em;border:1px solid currentColor;border-radius:3px;padding:1px 4px}
+.modhud .mlock.warn,.modhud .mpress.late{color:var(--pencil)}
+.modhud .mpress{font:700 12px var(--type);letter-spacing:.08em}
+.modhud .pot{font-style:normal;letter-spacing:-.05em;color:var(--ink)}
+.modhud .mdl{display:flex;align-items:center;gap:6px}
+.modhud .mdl .bar{display:inline-block;width:80px;height:4px;background:var(--hairline);border-radius:2px;overflow:hidden}
+.modhud .mdl .bar i{display:block;height:100%;background:var(--pencil);transform-origin:left;transition:transform 40ms linear}
+.modhud .mmsg{color:var(--pencil)}
+.modhud.nope{animation:hudnope .22s}
+@keyframes hudnope{30%{transform:translateX(-3px)}70%{transform:translateX(3px)}}
+.page:has(.modhud:not([hidden])){padding-top:calc(var(--fs) * 1.4 + 14px)}
+.stampcol{display:flex;flex-direction:column;align-items:center;gap:8px}
+.modchips{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;color:var(--stamp,var(--pencil))}
+.done .ppb.mult{background:none;color:var(--ink);border:1.5px solid var(--ink)}
+
+/* Lockout: the bar, the pages and the buttons are out of reach until it's done */
+body.locked header .config,body.locked header .navs,body.locked .tag button{pointer-events:none;opacity:.3}
+.hint-locked{display:none}
+body.locked .hint-locked{display:inline;color:var(--desk-pencil);font-weight:600}
+body.locked .hint-solo{display:none}
+
+/* Blind: no red, no green, no marks; the right letter where a wrong one went */
+.blindmod .l.ok,.blindmod .l.bad,.blindmod .l.extra,.blindmod .l.miss{color:var(--ink-muted);text-decoration:none;opacity:1}
+.blindmod .l.bad{color:transparent}
+.blindmod .l.bad::before{content:attr(data-exp);position:absolute;left:0;top:0;color:var(--ink-muted)}
+.blindmod .fix,.blindmod .l.gap::after{display:none}
+.blindmod #pencil{background:var(--ink-muted)}
+.stage.reveal .l.bad,.stage.reveal .l.extra,.stage.reveal .l.miss{animation:reveal .6s ease-out}
+@keyframes reveal{from{opacity:0;transform:translateY(-.15em)}}
+@media (prefers-reduced-motion:reduce){.stage.reveal .l{animation:none}}
+.stage.blindmod ~ .lower .roll .rows{filter:blur(3px)}
+
+/* Hidden: a word fades as you reach it (what you've typed stays) */
+.hiddenmod .w.hid .l:not(.ok):not(.bad):not(.extra):not(.miss){opacity:0;transition:opacity .35s ease-in .12s}
+/* Fog: two words ahead, and the words behind gone */
+.fogmod .w.far{opacity:.04}
+/* Mirror: back to front */
+.mirrormod .tape{transform:scaleX(-1)}
+/* Faded caret */
+.nocaretmod #pencil,.nocaretmod #pencil.idle{opacity:0;animation:none}
+
+/* Night shift: a dim galley under a warm lamp */
+body.nightshift .stage{filter:brightness(.8) sepia(.25)}
+body.nightshift .stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 30%,rgba(255,190,110,.10),transparent 60%)}
+body.nightshift.ended .stage{filter:none}
+.page .modhud{left:auto;right:max(24px, calc((100% - 1132px) / 2));justify-content:flex-end}

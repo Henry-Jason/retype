@@ -13,7 +13,8 @@ import { record, emptyState, loadProgress } from "../storage/progress-service.js
 import { syncAccount, pushGalley, forgetAccount, clearAccount, ensureProfile, ensurePpBoard } from "../storage/account-sync.js";
 import { DEFAULTS, PRESETS, LIMITS, SLIDE, FS, FONTS, SETTINGS, saveSettings } from "./settings.js";
 import { CHANGELOG, VERSION, unseen } from "../data/changelog.js";
-import { playKey, playErr, playBell, playThunk, playTick } from "./sound.js";
+import { playKey, playErr, playBell, playThunk, playTick, setSoft } from "./sound.js";
+import { MODS, GROUPS, COMBOS, DEADLINE, LOCKOUT, cleanMods, toggleMod, modsFor, textMod, comboOf, inkFor, deadlineMs, modWords, modBonus } from "../core/mods.js";
 import { renderChart, drawChart } from "./chart.js";
 import { drawCard, downloadCard, drawRankCard } from "./share.js";
 import { renderStats, bestLabel } from "./stats.js";
@@ -234,7 +235,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   const ICON_PODIUM = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21V8h6v13M3 21v-8h6M15 21v-5h6v5M2 21h20M12 2.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 4.6l2-.3z"/></svg>`;
   const ICON_CHART = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>`;
   // The bar above the paper: what to type (one switch), then only that kind's options.
-  let todayOpen = false, welcomeOff = null, closeCeremony = null;
+  let todayOpen = false, modsOpen = false, welcomeOff = null, closeCeremony = null;
   function currentTab() {
     if (!test || test.race) return null;
     const k = test.source.kind;
@@ -396,10 +397,47 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       sep();
       select("Script", test.source.idx, SNIPPETS.map((sn, i) => [i, `${i + 1}. ${sn.title}`]), (v) => newTest({ kind: "code", idx: +v }));
     }
+    if (tab !== "today" && !test?.race) { sep(); modsPicker(group("grp modswrap")); }
     renderNavs();
   }
-  // a click anywhere else closes the Today menu
-  document.addEventListener("click", (e) => { if (todayOpen && !e.target.closest(".todaywrap")) { todayOpen = false; renderConfig(); } });
+  // ✦ mods: the modifiers, in a panel under the top bar. Toggling one starts the galley again with it.
+  function modsPicker(g) {
+    const on = cleanMods(cfg.mods), n = on.length + (cfg.sudden ? 1 : 0);
+    const b = document.createElement("button"); b.type = "button"; b.className = "modsbtn";
+    b.innerHTML = `✦ mods${n ? ` <i class="badge">${n}</i>` : ""}`; b.setAttribute("aria-expanded", String(modsOpen)); b.setAttribute("aria-pressed", String(n > 0));
+    b.title = "Modifiers: optional rules to stack on a galley";
+    b.onclick = () => { modsOpen = !modsOpen; todayOpen = false; renderConfig(); };
+    g.appendChild(b);
+    if (!modsOpen) return;
+    const where = whereNow(), live = new Set(Object.keys(MODS).filter((id) => modsFor([id], where).length));
+    const p = document.createElement("div"); p.className = "modspanel"; p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Modifiers");
+    const note = (id) => id === "sudden" ? "no PP" : MODS[id].ranked === false ? "unranked" : MODS[id].pp > 1 ? `×${MODS[id].pp.toFixed(2)} PP` : "";
+    const isOn = (id) => (id === "sudden" ? !!cfg.sudden : on.includes(id));
+    const combo = comboOf(on);
+    p.innerHTML = GROUPS.map(([grp, title]) => `<div class="mgroup"><h4>${title}</h4><div class="mchips">${Object.entries(MODS).filter(([, m]) => m.group === grp).map(([id, m]) => {
+      const ok = id === "sudden" ? !test?.code && !test?.quote && !test?.survival && test?.source.kind !== "drill" && test?.source.kind !== "practice" : live.has(id);
+      return `<button type="button" class="mchip" data-mod="${id}" aria-pressed="${isOn(id)}" ${ok ? "" : "disabled"} title="${esc(m.blurb)}${ok ? "" : " (Not in this kind of galley.)"}"><b>${esc(m.label)}</b>${note(id) ? `<small>${note(id)}</small>` : ""}</button>`;
+    }).join("")}</div></div>`).join("") +
+      `<div class="mfoot">${combo ? `<span class="mcombo">✦ ${esc(combo.name)}</span><span class="sub">${esc(combo.dek)}</span>` : `<span class="sub">Named combos: ${COMBOS.map((c) => `${esc(c.name)} (${c.mods.map((m) => MODS[m].label.toLowerCase()).join(" + ")})`).join(", ")}.</span>`}
+        ${on.includes("deadline") ? `<label class="sub">Deadline pace <select class="cfgsel" id="dlPace">${DEADLINE.paces.map((v) => `<option value="${v}"${v === cfg.deadlinePace ? " selected" : ""}>${v} wpm</option>`).join("")}</select></label>` : ""}
+        ${n ? `<button type="button" class="linkbtn" id="modsClear">Clear all</button>` : ""}</div>`;
+    g.appendChild(p);
+    const again = () => { saveSettings(cfg); newTest(plain(test.source)); };
+    p.querySelectorAll("[data-mod]").forEach((x) => x.onclick = () => {
+      const id = x.dataset.mod;
+      if (id === "sudden") cfg.sudden = !cfg.sudden; else cfg.mods = toggleMod(cfg.mods, id);
+      again();
+    });
+    p.querySelector("#dlPace")?.addEventListener("change", (e) => { cfg.deadlinePace = +e.target.value; again(); });
+    p.querySelector("#modsClear")?.addEventListener("click", () => { cfg.mods = []; cfg.sudden = false; again(); });
+  }
+  // where the galley on screen is, for which modifiers apply to it
+  const whereNow = () => !test ? { kind: "normal", mode: cfg.mode } : { kind: test.source.kind, mode: test.code ? "code" : test.quote ? "quote" : test.flow ? "flow" : test.opts.mode, code: test.code, quote: !!test.quote, race: !!test.race };
+  // a click anywhere else closes the Today menu and the modifiers
+  document.addEventListener("click", (e) => {
+    if (todayOpen && !e.target.closest(".todaywrap")) { todayOpen = false; renderConfig(); }
+    if (modsOpen && e.target.isConnected && !e.target.closest(".modswrap")) { modsOpen = false; renderConfig(); }
+  });
   function renderNavs() {
     const navs = $("#navs"); if (!navs) return;
     navs.replaceChildren();
@@ -666,8 +704,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   /* ---------- lifecycle ---------- */
   function focusInput() { if (test && !test.ended && statsView.hidden) input.focus(); }
   function newTest(source) {
-    clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer); stopGhost(); stopRace(); closeCeremony?.();
-    document.body.classList.remove("ended", "typing-now", "quiet");
+    clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer); clearInterval(modTimer); stopGhost(); stopRace(); closeCeremony?.();
+    document.body.classList.remove("ended", "typing-now", "quiet", "locked");
     doneBand.hidden = true;
     if (source.kind === "drill" && !source.built) source = buildDrill(source);
     const code = source.kind === "code", practice = source.kind === "practice", quoteMode = source.kind === "quote" || (source.kind === "room" && source.opts?.mode === "quote");
@@ -679,6 +717,11 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const infinite = !code && !practice && !quoteMode && (o.mode === "time" || flow || survival);
     const seed = source.seed ?? randomSeed(), rand = mulberry32(seed);
     const genOpts = { rand, list: o.list, weak: source.weak || null, ratio: source.ratio || 0, punct: o.punct, nums: o.nums };
+    // modifiers: yours, or a challenger's (so you type under the same rules); none in races or the dailies
+    const where = { kind: source.kind, mode: code ? "code" : quoteMode ? "quote" : flow ? "flow" : o.mode, code, quote: quoteMode, race: source.kind === "room" };
+    const mods = modsFor(source.mods ?? (source.kind === "challenge" || source.from ? [] : cfg.mods), where);
+    const tmod = textMod(mods);
+    const gen = (n) => (tmod ? modWords(tmod, n, genOpts) : genWords(n, genOpts));
     let targets, lineNo = null, snippet = null, lines = null, ladder = null;
     if (code) {
       snippet = SNIPPETS[source.idx];
@@ -689,7 +732,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     else if (quoteMode) targets = quoteWords(source.quote.text);
     else if (survival) targets = nextBatch([], { rand, punct: o.punct, nums: o.nums });
     else if (source.kind === "drill" && source.drill === "ladder" && source.words.length >= 3) { ladder = newLadder(source.words); targets = nextRound(ladder, rand); }
-    else targets = genWords(infinite ? 80 : o.length, genOpts);
+    else targets = gen(infinite ? 80 : o.length);
     const sprint = source.kind === "drill" && source.drill === "sprint";
     // the accuracy gate: solo galleys only, and not sprints, which are meant to be ragged at the edges
     const gate = cfg.gate && !survival && !sprint && ["normal", "drill", "practice", "quote", "challenge", "code"].includes(source.kind) ? cfg.gate : 0;
@@ -699,13 +742,28 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       cur: 0, first: 0, committed: 0, infinite, flow, limit: o.mode === "time" && infinite ? o.length : null, opts: o,
       sudden: !!o.sudden && !code && !practice && !flow && !quoteMode && !survival, died: false, quote: quoteMode ? source.quote : null,
       // your best run of this kind, flagged on the galley where it ended
-      ghost: survival && source.kind === "normal" ? (state.bests[modeKey({ kind: "normal", mode: "survival", surv: o.surv, punct: o.punct, nums: o.nums })]?.words ?? null) : null, beatGhost: false,
+      ghost: survival && source.kind === "normal" ? (state.bests[modeKey({ kind: "normal", mode: "survival", surv: o.surv, punct: o.punct, nums: o.nums, mods })]?.words ?? null) : null, beatGhost: false,
       survival, lives: survival ? o.surv.lives : null, charged: new Set(), cleanRun: 0, commits: [], floorSince: 0, floorAt: 0, lost: { miss: 0, slow: 0 }, regained: 0,
       startT: null, pausedTotal: 0, pauseStart: null, lastT: null, gap: false, keys: [], ended: false,
       total: 0, okKeys: 0, okChars: 0, streak: 0, best: 0, corrections: [],
       code, snippet, lines, lineNo, tok: null, layout: code ? "page" : cfg.layout,
-      racer: null, raceOut: null, starts: [0], lastResult: null
+      racer: null, raceOut: null, starts: [0], lastResult: null, gen,
+      // modifiers (core/mods.js), each a flag the typing desk checks
+      mods, lock: mods.includes("lockout"), nobs: mods.includes("nobs"), proof: mods.includes("proof"), blind: mods.includes("blind"),
+      fog: mods.includes("fog"), hidden: mods.includes("hidden"), typewriter: mods.includes("typewriter"), press: mods.includes("press") ? { by: null } : null,
+      ink: mods.includes("ink") ? { left: 0, max: 0 } : null, dl: mods.includes("deadline") ? { pace: DEADLINE.paces.includes(source.deadline) ? source.deadline : cfg.deadlinePace, open: 0 } : null,
+      reopened: null, forfeit: false, lineChars: 0
     };
+    if (test.ink) test.ink.left = test.ink.max = inkFor({ mode: where.mode, length: o.length, words: targets.length });
+    if (test.press && !infinite) {
+      // the pretend print deadline: these words at your usual speed, rounded up to the next 5 seconds
+      const chars = targets.reduce((t, w) => t + w.length + 1, 0);
+      test.press.by = Math.ceil((chars / 5 / Math.max(15, myPace())) * 60 / 5) * 5 + 5;
+    } else if (test.press && o.mode === "time" && !flow) test.press.by = o.length;
+    for (const [cls, on] of [["blindmod", test.blind], ["hiddenmod", test.hidden], ["mirrormod", mods.includes("mirror")], ["nocaretmod", mods.includes("nocaret")], ["fogmod", test.fog]]) stage.classList.toggle(cls, !!on);
+    stage.classList.remove("reveal");
+    document.body.classList.toggle("nightshift", mods.includes("night"));
+    setSoft(mods.includes("night"));
     document.body.classList.toggle("flow", flow);
     stage.classList.toggle("galley", test.layout === "galley");
     stage.classList.toggle("page", test.layout === "page");
@@ -713,6 +771,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     stage.classList.remove("heat1", "heat2", "heat3", "sprinting");
     if (!$("#pace")) stage.insertAdjacentHTML("beforeend", `<div id="pace" class="pace" aria-hidden="true"><i></i></div>`);
     if (!$("#paperStat")) stage.insertAdjacentHTML("beforeend", `<div id="paperStat" class="paperstat" aria-hidden="true"><b></b><span></span></div>`);
+    if (!$("#modHud")) stage.insertAdjacentHTML("beforeend", `<div id="modHud" class="modhud" aria-live="polite"></div>`);
     document.documentElement.style.setProperty("--fs", FS[test.layout][cfg.size] + "px");
     wordEls = []; track.replaceChildren();
     if (test.layout === "page") track.appendChild(pencil); else stage.appendChild(pencil);
@@ -722,7 +781,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     pencil.classList.add("idle");
     // the best to pace against: same kind of galley (only ordinary ones keep bests)
     test.paceBest = !code && !quoteMode && !practice && !survival && !flow && source.kind === "normal"
-      ? state.bests[modeKey({ kind: "normal", mode: o.mode, length: o.mode === "time" ? o.length : targets.length, list: o.list, punct: o.punct, nums: o.nums, sudden: o.sudden })]?.score ?? null
+      ? state.bests[modeKey({ kind: "normal", mode: o.mode, length: o.mode === "time" ? o.length : targets.length, list: o.list, punct: o.punct, nums: o.nums, sudden: o.sudden, mods })]?.score ?? null
       : null;
     startReceipt(); renderCorrections(); renderConfig(); updateTag(); updateLive(); updateStanding();
     measure(); placeCaret(true);
@@ -874,16 +933,18 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       pace = paceVsBest({ wpm: chars / 5 / (secs / 60), acc: test.total ? (test.okKeys / test.total) * 100 : 100, best: test.paceBest, secs, words: test.committed });
     }
     el.firstChild.style.transform = `scaleX(${frac})`;
-    el.dataset.pace = pace || "";
+    el.dataset.pace = (test.blind && !test.ended ? "" : pace) || "";
     el.title = pace === "ahead" ? "On course to beat your best" : pace === "behind" ? "Behind your best" : pace === "even" ? "Level with your best" : "";
   }
   function updateLive() {
     updatePace(); sprintTick();
     if (test.race) sendRun();
     const acc = test.total ? (test.okKeys / test.total) * 100 : 100;
-    liveAcc.textContent = (acc === 100 ? "100" : acc.toFixed(1)) + "%";
-    liveAcc.className = acc < 95 ? "dip" : "";
-    liveStreak.textContent = test.streak;
+    const dark = test.blind && !test.ended; // Blind: no accuracy, no streak, until the reveal
+    liveAcc.textContent = dark ? "?" : (acc === 100 ? "100" : acc.toFixed(1)) + "%";
+    liveAcc.className = acc < 95 && !dark ? "dip" : "";
+    liveStreak.textContent = dark ? "?" : test.streak;
+    if (test.mods.length || test.sudden) drawHud();
     liveProg.classList.remove("dip");
     const clock = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${pad(s % 60)}` : s);
     if (test.survival) {
@@ -977,14 +1038,17 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     else el.style.transform = tf;
   }
   function lookahead() {
-    const n = test.code || test.ended ? Infinity : cfg.lookahead === "all" ? Infinity : +cfg.lookahead;
+    const fog = test.fog && !test.ended; // Fog: two words ahead, and the ones behind fade too
+    const n = test.code || test.ended ? Infinity : fog ? 2 : cfg.lookahead === "all" ? Infinity : +cfg.lookahead;
     if (n === Infinity && !test.faded) return;
     test.faded = n !== Infinity;
     const to = n === Infinity ? wordEls.length - 1 : Math.min(wordEls.length - 1, test.cur + n + 80);
-    for (let i = n === Infinity ? 0 : Math.max(0, test.cur - 2); i <= to; i++) wordEls[i]?.classList.toggle("far", i > test.cur + n);
+    for (let i = n === Infinity ? 0 : Math.max(0, test.cur - (fog ? 40 : 2)); i <= to; i++) wordEls[i]?.classList.toggle("far", i > test.cur + n || (fog && i < test.cur));
   }
   function placeCaret(instant) {
     lookahead();
+    // Hidden: the word you've reached fades out, letters you haven't typed first
+    if (test.hidden && test.startT != null && !test.ended) wordEls[test.cur]?.classList.add("hid");
     const L = cache[test.cur]; if (!L || !L.length) return;
     const p = test.typed[test.cur].length, last = L[L.length - 1], at = p < L.length ? L[p] : null;
     const x = at ? at.l : last.l + last.w;
@@ -1008,7 +1072,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (!test.infinite || test.cur < test.targets.length - 30) return;
     const start = test.targets.length;
     if (test.survival && start >= SURVIVAL.maxWords) return;
-    const add = test.survival ? nextBatch(test.targets, { rand: test.rand, punct: test.opts.punct, nums: test.opts.nums }) : genWords(50, test.genOpts);
+    const add = test.survival ? nextBatch(test.targets, { rand: test.rand, punct: test.opts.punct, nums: test.opts.nums }) : test.gen(50);
     if (!add.length) return;
     test.targets.push(...add); test.typed.push(...add.map(() => "")); test.werr.push(...add.map(() => 0));
     renderFrom(start); measure();
@@ -1017,6 +1081,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const s = wordEls[w].children[p], tk = test.tok && test.tok[w] ? test.tok[w][p] : "";
     s.className = "l" + (tk ? " " + tk : "") + (cls ? " " + cls : "");
     s.textContent = shown;
+    // Blind shows the right letter in place of a wrong one, until the reveal
+    if (fix) s.dataset.exp = fix; else delete s.dataset.exp;
     if (fix) { const i = document.createElement("i"); i.className = "fix"; i.textContent = fix; s.appendChild(i); }
   }
   function flash(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(() => el.classList.remove(cls), 220); }
@@ -1320,7 +1386,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     let grew = false;
     while (test.starts[test.targets.length] < chars + 60) {
       const start = test.targets.length;
-      const add = test.survival ? nextBatch(test.targets, { rand: test.rand, punct: test.opts.punct, nums: test.opts.nums }) : genWords(50, test.genOpts);
+      const add = test.survival ? nextBatch(test.targets, { rand: test.rand, punct: test.opts.punct, nums: test.opts.nums }) : test.gen(50);
       if (!add.length) break;
       test.targets.push(...add); test.typed.push(...add.map(() => "")); test.werr.push(...add.map(() => 0));
       renderFrom(start); syncStarts(); grew = true;
@@ -1383,10 +1449,10 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   // The best to race: one of the same kind, for galleys that keep bests.
   function bestGhostKey() {
     const s = test.source, o = test.opts;
-    if (test.code) return modeKey({ kind: "code", snippet: test.snippet.id });
-    if (test.quote) return s.kind === "quote" && !s.from ? modeKey({ kind: "quote", length: test.targets.length }) : null;
+    if (test.code) return modeKey({ kind: "code", snippet: test.snippet.id, mods: test.mods });
+    if (test.quote) return s.kind === "quote" && !s.from ? modeKey({ kind: "quote", length: test.targets.length, mods: test.mods }) : null;
     if (s.kind !== "normal" || test.survival || test.flow || !(o.mode === "words" || o.mode === "time")) return null;
-    return modeKey({ kind: "normal", mode: o.mode, length: o.mode === "time" ? o.length : test.targets.length, list: o.list, punct: o.punct, nums: o.nums, sudden: o.sudden });
+    return modeKey({ kind: "normal", mode: o.mode, length: o.mode === "time" ? o.length : test.targets.length, list: o.list, punct: o.punct, nums: o.nums, sudden: o.sudden, mods: test.mods });
   }
   async function loadRun(id) {
     if (ghostRuns.has(id)) return ghostRuns.get(id);
@@ -1476,6 +1542,61 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     });
   }
 
+  /* ---------- modifiers on the desk ---------- */
+  // The small panel on the paper (which modifiers, the lock, the ink pot, the deadline, the press
+  // countdown), and one timer for the ones that run on the clock.
+  let modTimer = null, hudMsg = null, hudMsgAt = 0;
+  const keySound = () => (test?.typewriter ? "type" : cfg.sound);
+  const locked = () => !!test && test.lock && test.startT != null && !test.ended;
+  const clockStr = (secs) => { const a = Math.max(0, Math.ceil(secs)); return `${Math.floor(a / 60)}:${pad(a % 60)}`; };
+  function hud(msg) { if (msg) { hudMsg = msg; hudMsgAt = now(); } drawHud(); }
+  function lockNote() { hud("Locked in: no restarts until it's done"); }
+  function refuse(msg) { hud(esc(msg)); const el = $("#modHud"); if (el) flash(el, "nope"); playErr(cfg.errSound, keySound()); }
+  function drawHud() {
+    const el = $("#modHud"); if (!el || !test) return;
+    if ((!test.mods.length && !test.sudden) || test.ended) { el.hidden = true; return; }
+    el.hidden = false;
+    const bits = [];
+    const combo = comboOf(test.mods);
+    bits.push(`<span class="mtags">${combo ? `<b>✦ ${esc(combo.name)}</b> ` : ""}${[...(test.sudden ? ["sudden"] : []), ...test.mods].map((id) => `<i title="${esc(MODS[id].label)}">${MODS[id].short}</i>`).join("")}</span>`);
+    if (test.lock) bits.push(test.startT == null ? `<span class="mlock">🔒 arms on your first key</span>` : test.lockWarn != null ? `<span class="mlock warn">🔒 back in ${test.lockWarn}s or it's a forfeit</span>` : `<span class="mlock">🔒 locked in</span>`);
+    if (test.ink) bits.push(`<span class="mink" title="Backspaces left">ink <i class="pot">${"▮".repeat(Math.min(test.ink.left, 20))}${"▯".repeat(Math.min(Math.max(0, test.ink.max - test.ink.left), 20))}</i> ${test.ink.left}</span>`);
+    if (test.dl) {
+      const w = Math.min(test.cur, test.targets.length - 1), span = deadlineMs(test.targets[w], test.dl.pace) / 1000;
+      const left = test.startT == null ? span : Math.max(0, test.dl.open + span - elapsed());
+      bits.push(`<span class="mdl" title="Time left for this word">deadline <i class="bar"><i style="transform:scaleX(${(left / span).toFixed(3)})"></i></i></span>`);
+    }
+    if (test.press) {
+      const secs = elapsed();
+      bits.push(test.press.by == null ? `<span class="mpress">ON THE PRESS · ${clockStr(secs)}</span>`
+        : secs <= test.press.by ? `<span class="mpress${test.press.by - secs <= 5 ? " late" : ""}">PRINT IN ${clockStr(test.press.by - secs)}</span>`
+        : `<span class="mpress late">LATE · +${clockStr(secs - test.press.by)}</span>`);
+    }
+    if (hudMsg && now() - hudMsgAt < 1800) bits.push(`<span class="mmsg">${hudMsg}</span>`); else hudMsg = null;
+    el.innerHTML = bits.join("");
+  }
+  function modTick() {
+    if (!test || test.ended) return;
+    const t = now();
+    if (test.lock) {
+      // ten seconds away from the desk, clicked out or just idle, and it's a forfeit
+      const away = test.pauseStart != null ? t - test.pauseStart : 0, idle = test.pauseStart == null && test.lastT != null ? t - test.lastT : 0;
+      const gone = Math.max(away, idle);
+      if (gone >= LOCKOUT.forfeitMs) { forfeit(away ? "left" : "idle"); return; }
+      test.lockWarn = gone >= 4000 ? Math.ceil((LOCKOUT.forfeitMs - gone) / 1000) : null;
+    }
+    if (test.dl && test.pauseStart == null) {
+      const lim = test.dl.open + deadlineMs(test.targets[test.cur], test.dl.pace) / 1000;
+      if (elapsed(t) >= lim) { space(t, { at: lim }); if (test.ended) return; }
+    }
+    drawHud();
+  }
+  function forfeit(why) {
+    if (test.ended) return;
+    test.forfeit = why; test.died = true;
+    finish();
+  }
+
   /* ---------- timing ---------- */
   const now = () => performance.now();
   let metro = null;
@@ -1494,6 +1615,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         metro = setInterval(() => { if (!test.ended && test.pauseStart == null) playTick(); }, beatMs(cfg.pace));
       }
       if (test.infinite) ticker = setInterval(() => { updateLive(); if (test.limit && elapsed() >= test.limit) finish(); if (test.survival) checkFloor(); }, 100);
+      if (test.lock || test.dl || test.press) { clearInterval(modTimer); modTimer = setInterval(modTick, 40); }
+      if (test.lock) document.body.classList.add("locked");
     } else if (!test.gap && test.lastT != null) { dt = t - test.lastT; if (dt > 2000) dt = null; }
     test.lastT = t; test.gap = false;
     pencil.classList.remove("idle");
@@ -1506,6 +1629,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
 
   /* ---------- keyboard ---------- */
   input.addEventListener("keydown", (e) => {
+    if (locked() && (e.key === "Tab" || e.key === "Escape")) { e.preventDefault(); lockNote(); return; }
     if (test.race && !test.ended) {
       // a race can't be restarted or skipped, and nothing counts before the start
       if (e.key === "Tab" || e.key === "Escape" || test.startT == null) { e.preventDefault(); return; }
@@ -1534,13 +1658,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const w = test.cur, tgt = test.targets[w], typed = test.typed[w];
     if (typed.length >= tgt.length + 10) return;
     const pos = typed.length, exp = pos < tgt.length ? tgt[pos] : null, ok = ch === exp;
-    if (!ok && cfg.stop === "letter" && !test.sudden && !test.survival) {
+    if (!ok && cfg.stop === "letter" && !test.sudden && !test.survival && !test.blind && !test.dl) {
       // the miss still counts, but you can't move on until the right key
       const dt = stamp(t);
       test.keys.push({ w, pos, exp, ch, ok: false, dt, at: elapsed(t) });
       test.total++; test.werr[w]++; test.gap = true;
       if (exp != null) flash(wordEls[w].children[pos], "nope"); else flash(wordEls[w], "nope");
-      playErr(cfg.errSound, cfg.sound); updateLive();
+      playErr(cfg.errSound, keySound()); updateLive();
       return;
     }
     const dt = stamp(t);
@@ -1553,26 +1677,32 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     } else {
       const s = document.createElement("span"); s.className = "l extra"; s.textContent = ch === " " ? "·" : ch; wordEls[w].appendChild(s); measure();
     }
-    ok ? playKey(cfg.sound) : playErr(cfg.errSound, cfg.sound);
+    ok ? playKey(keySound()) : playErr(cfg.errSound && !test.blind, keySound());
     placeCaret(); updateLive();
     if (!ok && test.sudden) { test.died = true; finish(t); return; }
     if (!ok && test.survival) { hit("miss", t, w); if (test.ended) return; }
     if (!test.infinite && !test.ladder && w === test.targets.length - 1 && test.typed[w] === tgt) { commitWord(w); finish(t); }
   }
-  function space(t) {
+  // forced: Deadline moving the caret on when a word's window closes, at that moment (at)
+  function space(t, forced = null) {
     const w = test.cur, typed = test.typed[w], tgt = test.targets[w];
-    if (!typed.length) return;
-    if (cfg.stop !== "off" && !test.sudden && !test.survival && typed !== tgt) { flash(wordEls[w], "nope"); playErr(cfg.errSound, cfg.sound); return; }
+    if (!typed.length && !forced) return;
+    if (!forced && cfg.stop !== "off" && !test.sudden && !test.survival && !test.blind && !test.dl && typed !== tgt) { flash(wordEls[w], "nope"); playErr(cfg.errSound, keySound()); return; }
     const dt = stamp(t), ok = typed === tgt, missed = Math.max(0, tgt.length - typed.length);
     // the space itself is only a mistake when it skips letters; a wrong letter was already counted
     const keyOk = missed === 0;
-    test.keys.push({ w, pos: typed.length, exp: " ", ch: " ", ok: keyOk, dt, space: true, missed, at: elapsed(t) });
+    const at = forced ? forced.at : elapsed(t);
+    test.keys.push({ w, pos: typed.length, exp: " ", ch: " ", ok: keyOk, dt, space: true, missed, at });
+    test.reopened = null;
+    if (test.dl) test.dl.open = at; // the next word's window opens now
+    if (forced) { flash(wordEls[w], "nope"); hud(`Too slow: <b>${esc(tgt)}</b> went to press`); }
+    if (test.typewriter && (test.lineChars += tgt.length + 1) >= 60) { test.lineChars = 0; playBell(true); }
     test.total++; if (keyOk) test.okKeys++;
     test.werr[w] += missed;
     for (let p = typed.length; p < tgt.length; p++) setLetter(w, p, p === typed.length ? "miss gap" : "miss", tgt[p]);
     // a space that skips letters can end a survival run, and then the word doesn't count as survived
     if (test.survival && missed) { hit("miss", t, w); if (test.ended) return; }
-    commitWord(w); playKey(cfg.sound);
+    commitWord(w); playKey(keySound());
     if (!ok && test.sudden) { test.died = true; finish(t); return; }
     if (test.gate && test.total >= 50 && (test.okKeys / test.total) * 100 < test.gate) { test.died = true; test.gated = true; finish(t); return; }
     if (test.ladder && ladderStep(w, t)) return;
@@ -1693,29 +1823,38 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     test.committed++;
     if (ok) test.okChars += test.targets[w].length + 1;
     test.streak = ok ? test.streak + 1 : 0; test.best = Math.max(test.best, test.streak);
-    const s = test.streak;
+    const s = test.blind ? 0 : test.streak; // Blind keeps the streak to itself
     stage.classList.toggle("heat1", s >= 25 && s < 50); stage.classList.toggle("heat2", s >= 50 && s < 100); stage.classList.toggle("heat3", s >= 100);
     if (ok && (s === 25 || s === 50 || s === 100 || (s > 100 && s % 100 === 0))) { playBell(cfg.bell); flash(liveStreak, "mile"); }
     printRow(w);
     if (!ok) { test.corrections.push({ w, note: describe(test.targets[w], test.typed[w]) }); renderCorrections(); }
   }
   function back(whole, t) {
+    if (test.ended) return;
+    if (test.nobs) { refuse("No backspace: it stays as typed"); return; }
     if (cfg.backspace === "off") return;
     const w = test.cur, typed = test.typed[w], tgt = test.targets[w];
     if (!typed.length) {
-      if (cfg.backspace === "word") return;
+      // Proofread steps back into the last word whatever the backspace setting; Deadline never does
+      if (test.dl || (cfg.backspace === "word" && !test.proof)) return;
       // step back into the previous word only if it was wrong and is still on screen
       if (w - 1 >= test.first && w > 0 && test.typed[w - 1] !== test.targets[w - 1]) {
         test.cur--; const pw = w - 1, pt = test.targets[pw];
+        test.reopened = pw;
         for (let p = test.typed[pw].length; p < pt.length; p++) setLetter(pw, p, "", pt[p]);
         test.werr[pw] -= Math.max(0, pt.length - test.typed[pw].length);
         if (test.corrections.length && test.corrections[test.corrections.length - 1].w === pw) { test.corrections.pop(); renderCorrections(); }
         rows.firstElementChild?.remove();
         test.committed--; test.streak = 0;
         if (test.survival) { test.commits.pop(); test.floorSince = Math.min(test.floorSince, test.commits.length); }
-        playKey(cfg.sound); placeCaret(); updateLive();
+        playKey(keySound()); placeCaret(); updateLive();
       }
       return;
+    }
+    if (test.proof && test.reopened !== w) { refuse("Proofread: finish the word, then come back to it"); return; }
+    if (test.ink) {
+      if (test.ink.left <= 0) { refuse("Out of ink"); return; }
+      test.ink.left--; hud();
     }
     const next = whole ? "" : typed.slice(0, -1);
     let removedExtra = false;
@@ -1727,10 +1866,11 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     test.keys.push({ bs: true, at: elapsed(t) });
     test.lastT = t; test.gap = true;
     if (removedExtra) measure();
-    playKey(cfg.sound); placeCaret();
+    playKey(keySound()); placeCaret();
   }
   const label = (w) => (test.code ? `line ${test.lineNo[w]}` : test.targets[w]);
   function renderCorrections() {
+    if (test.blind && !test.ended) { corrList.innerHTML = `<li class="none">Blind: the marks come at the end.</li>`; return; }
     const list = test.corrections.slice(-4).reverse();
     corrList.innerHTML = list.length
       ? list.map((c) => `<li>${esc(label(c.w))} · <span>${esc(c.note)}</span></li>`).join("")
@@ -1757,7 +1897,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   }
   function printRow(w) {
     const ok = test.typed[w] === test.targets[w], e = test.werr[w];
-    const s = !ok ? { cls: "bad", txt: `${Math.max(1, e)} MISS` } : e ? { cls: "fixed", txt: "FIXED" } : { cls: "", txt: "ok" };
+    const s = test.blind ? { cls: "", txt: "··" } : !ok ? { cls: "bad", txt: `${Math.max(1, e)} MISS` } : e ? { cls: "fixed", txt: "FIXED" } : { cls: "", txt: "ok" };
     const r = document.createElement("div");
     r.className = "r" + (s.cls ? " " + s.cls : "");
     const name = test.code ? `L${pad(test.lineNo[w])} ${test.targets[w].trim()}` : test.targets[w];
@@ -1785,7 +1925,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     }
     if (document.activeElement === input || e.target.tagName === "INPUT") return;
     if (e.target.tagName === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;
-    if (e.key === "Tab") { e.preventDefault(); if (test.race && !test.ended) return; test.ended ? nextFromResults() : fresh(); return; }
+    if (e.key === "Tab") { e.preventDefault(); if (test.race && !test.ended) return; if (locked()) { lockNote(); return; } test.ended ? nextFromResults() : fresh(); return; }
     // finished: a space typed out of habit (or any letter) mustn't scroll the page away from the results
     if (test.ended) { if (e.key === "Enter") { e.preventDefault(); $("#btnPractice")?.click(); } else if (e.key === "Escape" && test.quote && !test.race) { e.preventDefault(); restart(); } else if (e.key === " ") e.preventDefault(); return; }
     if (!e.metaKey && !e.ctrlKey && e.key.length === 1) { e.preventDefault(); focusInput(); }
@@ -1805,8 +1945,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   }
   async function finish(t) {
     if (test.ended) return;
-    test.ended = true; clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer);
+    test.ended = true; clearInterval(ticker); clearInterval(metro); clearTimeout(idleTimer); clearInterval(modTimer);
     stage.classList.remove("sprinting"); cancelAnimationFrame(pacerRaf); pacerRaf = null;
+    // the reveal: Blind's marks, Hidden's words, and the pencil and the right way round again
+    document.body.classList.remove("locked");
+    if (test.blind) { stage.classList.remove("blindmod"); stage.classList.add("reveal"); }
+    stage.classList.remove("hiddenmod", "mirrormod", "nocaretmod", "fogmod");
+    drawHud();
     const secs = elapsed(t);
     lookahead(); // unfade
     raceResult(secs);
@@ -1823,7 +1968,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         length: test.code || test.quote || s.kind === "practice" ? test.targets.length : test.opts.mode === "time" ? test.opts.length : test.opts.mode === "words" ? test.targets.length : null,
         list: test.code || test.quote || test.survival ? null : test.opts.list,
         surv: test.survival ? { ...test.opts.surv, left: test.lives } : null, punct: !test.code && !test.quote && !!test.opts.punct, nums: !test.code && !test.quote && !!test.opts.nums, sudden: test.sudden,
-        snippet: test.code ? test.snippet.id : test.quote ? test.quote.id : null, seed: test.seed, wordsDone: test.committed, lend: cfg.lendGhosts !== false
+        snippet: test.code ? test.snippet.id : test.quote ? test.quote.id : null, seed: test.seed, wordsDone: test.committed, lend: cfg.lendGhosts !== false,
+        mods: test.mods, modOpts: test.dl ? { deadline: test.dl.pace } : null, forfeit: !!test.forfeit
       }
     });
     test.lastResult = result;
@@ -1862,6 +2008,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const marks = test.corrections.length;
     let stamp;
     if (test.survival) stamp = { cls: test.died ? "" : " grade clean", big: String(n), small: test.died ? "words survived" : test.committed >= SURVIVAL.maxWords ? "the whole roll" : "words, still standing", aria: `Survived ${n} words` };
+    else if (test.forfeit) stamp = { cls: "", big: "Forfeit", small: test.forfeit === "idle" ? "left idle" : "left the desk", aria: "Forfeit: Lockout ended it when you left" };
     else if (test.gated) stamp = { cls: "", big: "Stopped", small: `under ${test.gate}%`, aria: `Stopped by the accuracy gate at ${test.gate}%` };
     else if (test.died) stamp = { cls: "", big: "Spiked", small: "one mistake", aria: "Spiked: sudden death ended on a mistake" };
     else {
@@ -1872,11 +2019,17 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     let sub = test.survival && test.race && !test.died ? "Last one standing: everyone else was out."
       : test.survival
       ? (test.died ? `Out of lives on word ${n + 1}${lostBits ? `: ${lostBits}` : ""}.${test.ghost != null && n < test.ghost ? ` ${test.ghost - n} short of your best (${test.ghost}).` : ""}` : test.committed >= SURVIVAL.maxWords ? `The roll ran out at ${n} words with ${test.lives} ${test.lives === 1 ? "life" : "lives"} left. Nothing more to type.` : `Stopped with ${test.lives} ${test.lives === 1 ? "life" : "lives"} left${lostBits ? ` (${lostBits})` : ""}.`)
+      : test.forfeit ? `Lockout: ${test.forfeit === "idle" ? "ten seconds without a key" : "ten seconds away from the desk"}, so it's a forfeit. It's kept, but earns no PP and can't be a best.`
       : test.died ? `Sudden death: out on word ${n}.` : clean ? "Not a mark on it." : `${marks} ${marks === 1 ? "correction" : "corrections"} marked · best clean streak ${r.best}`;
     let badges = "";
     const bestWas = (b) => (b.words != null ? `${b.words} words` : b.score.toFixed(1));
     if (change?.isBest) badges += `<span class="pb">New best${change.previous ? ` · was ${bestWas(change.previous)}` : ""}</span>`;
     if (change?.pp != null) badges += `<span class="ppb" title="Performance points for this galley">${change.pp.toFixed(1)} PP</span>`;
+    // modifiers: the bonus they earned (only those the keystrokes prove), a named combo, the reveal
+    const bonus = test.mods.length && test.lastResult ? modBonus(test.lastResult) : null;
+    if (change?.pp != null && bonus?.mult > 1) badges += `<span class="ppb mult" title="${esc(bonus.ids.map((id) => MODS[id].label).join(", "))}">×${bonus.mult.toFixed(2)} for ${esc(bonus.ids.map((id) => MODS[id].label.toLowerCase()).join(" + "))}</span>`;
+    const combo = test.committed && !test.died ? comboOf(test.mods) : null;
+    if (combo) badges += `<span class="pb">✦ ${esc(combo.name)} cleared</span>`;
     if (change?.rankUp) badges += `<span class="rankup">Now ${esc(change.rankAfter.rank.name)}</span>`;
     const levelUp = change && change.levelAfter.level > change.levelBefore.level;
     if (change?.xp) badges += `<span class="xp" title="${esc((change.xpParts || []).map(([l, x]) => `${l} ${x}`).join(" · "))}">+${change.xp} XP</span>`;
@@ -1887,6 +2040,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       sub = !l.left.length ? `Ladder cleared: all ${l.retired.length} words retired in ${l.round} rounds.` : `${l.retired.length} retired, ${l.left.length} still climbing after ${l.round} rounds (${l.left.map((x) => x.word).join(", ")}).`;
     }
     let note = "", more = ""; // note: what matters now; more: tucked under Details
+    if (test.blind && test.committed) note += `<div class="note">The reveal: ${r.errors ? `${r.errors} ${r.errors === 1 ? "slip" : "slips"} you didn't see${marks ? `, ${marks} ${marks === 1 ? "word" : "words"} left wrong` : ""}` : "not one slip, and you couldn't even see"}.</div>`;
+    if (test.press?.by != null && test.committed && !test.died) { const d = test.press.by - r.secs; note += `<div class="note">${d >= 0 ? `Made the print run with ${Math.round(d)}s to spare.` : `Missed the print run by ${Math.ceil(-d)}s. The editor is not happy.`}</div>`; }
+    if (test.dl && test.committed) { const late = test.keys.filter((k) => k.space && k.missed && k.w != null && test.typed[k.w] !== test.targets[k.w]).length; if (late) more += `<div class="note">Deadline at ${test.dl.pace} wpm: ${late} ${late === 1 ? "word" : "words"} went out unfinished or wrong.</div>`; }
     if (change?.xpParts?.length > 1) more += `<div class="note">${esc(change.xpParts.map(([l, x]) => `${l} +${x}`).join(" · "))}</div>`;
     if (change?.isBest) toast(`New personal best · ${bestLabel(change.key)}: ${change.previous ? `${bestWas(change.previous)} → ` : ""}${test.survival ? `${n} words` : score(r.wpm, r.acc).toFixed(1)}`, "pb");
     if (levelUp) toast(`Level ${change.levelAfter.level}! ${change.levelAfter.need - change.levelAfter.into} XP to the next.`, "lv");
@@ -1956,14 +2112,15 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (coach) note += `<div class="note coach"><b>Coach</b> ${esc(coach.text)} <button type="button" class="linkbtn" id="coachGo">${esc(coach.action.label)}</button></div>`;
     if (!test.committed) note = `<div class="note">Nothing finished, so this one wasn't saved.</div>`, more = "";
     if (test.race) badges += `<span class="rankup" id="racePlace">Waiting for the others…</span>`;
-    const seal = clean && n >= 10 && !test.survival ? "Perfect" : test.survival && change?.isBest && n >= 10 ? "New best" : "";
+    const seal = clean && n >= 10 && !test.survival ? (combo ? combo.name : "Perfect") : test.survival && change?.isBest && n >= 10 ? "New best" : "";
+    const modChips = test.mods.length || test.sudden ? `<div class="modchips" aria-label="Modifiers">${[...(test.sudden ? ["sudden"] : []), ...test.mods].map((id) => `<i title="${esc(MODS[id].label)}">${MODS[id].short}</i>`).join("")}</div>` : "";
     const flourish = seal === "Perfect" ? flourishFor(test.lastResult?.id || String(no)) : "";
     doneBand.innerHTML = `<div class="wrap doneIn">
       <div><div class="eyebrow">Galley ${no} · finished</div>
         <div class="dtitle">${esc(what)} in ${r.secs.toFixed(1)}s</div>
         <div class="dsub">${esc(sub)}</div>${badges ? `<div>${badges}</div>` : ""}${note}${clips ? `<div class="clips">${clips}</div>` : ""}
         <details class="more" id="doneMore"${more ? "" : " hidden"}><summary>Details</summary><div class="morebody">${more}</div></details></div>
-      <div class="stamps">${flourish}${seal ? `<div class="seal" aria-hidden="true"><span>${seal}</span></div>` : ""}<div class="stamp${stamp.cls}" role="img" aria-label="${esc(stamp.aria)}"><b>${stamp.big}</b><span>${stamp.small}</span></div></div>
+      <div class="stamps">${flourish}${seal ? `<div class="seal" aria-hidden="true"><span>${seal}</span></div>` : ""}<div class="stampcol"><div class="stamp${stamp.cls}" role="img" aria-label="${esc(stamp.aria)}"><b>${stamp.big}</b><span>${stamp.small}</span></div>${modChips}</div></div>
     </div>`;
     if (coach) $("#coachGo").onclick = () => runCoach(coach);
     doneBand.hidden = false;
@@ -2259,6 +2416,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const c = test.code ? { mode: "code", snippet: test.snippet.id, from }
         : test.quote ? { mode: "quote", quote: test.quote, from }
         : { seed: test.seed, mode: test.opts.mode, length: test.opts.mode === "time" ? test.opts.length : test.targets.length, list: test.opts.list, punct: test.opts.punct, nums: test.opts.nums, sudden: test.opts.sudden, from };
+      c.mods = test.mods; if (test.dl) c.deadline = test.dl.pace;
       const link = `${location.origin}${location.pathname}#c=${encodeChallenge(c)}`;
       const out = $("#chLink"); out.value = link; out.hidden = false;
       try { await navigator.clipboard.writeText(link); btn.textContent = "Link copied"; }
@@ -2277,13 +2435,16 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     return { kind: "dsurv", day, seed: dailySurvSeed(day), opts: { mode: "survival", punct: false, nums: false, surv: { ...DAILY_SURV } } };
   }
   function challengeSource(c) {
-    if (c.mode === "code") return { kind: "code", idx: SNIPPETS.findIndex((s) => s.id === c.snippet), from: c.from };
-    if (c.mode === "quote") return { kind: "quote", quote: c.quote, from: c.from };
-    return { kind: "challenge", seed: c.seed, from: c.from, opts: { mode: c.mode, length: c.length, list: c.list, punct: c.punct, nums: c.nums, sudden: c.sudden } };
+    const m = { mods: c.mods || [], ...(c.deadline ? { deadline: c.deadline } : {}) };
+    if (c.mode === "code") return { kind: "code", idx: SNIPPETS.findIndex((s) => s.id === c.snippet), from: c.from, ...m };
+    if (c.mode === "quote") return { kind: "quote", quote: c.quote, from: c.from, ...m };
+    return { kind: "challenge", seed: c.seed, from: c.from, ...m, opts: { mode: c.mode, length: c.length, list: c.list, punct: c.punct, nums: c.nums, sudden: c.sudden } };
   }
 
   /* ---------- stats page ---------- */
   function route() {
+    // Lockout: nowhere else until the galley's done
+    if (locked() && location.hash) { history.replaceState(null, "", location.pathname + location.search); lockNote(); return; }
     if (location.hash.startsWith("#c=")) {
       const c = decodeChallenge(location.hash.slice(3));
       history.replaceState(null, "", location.pathname + location.search);

@@ -9,7 +9,9 @@ export const DEFAULTS = {
   indent: "auto", ghost: "best", lendGhosts: true, quietTop: true,
   survLives: 3, survRegen: false, survFloor: 30,
   pencil: "red", paper: "thermal", ink: "pencil",
-  quoteFrom: "all", quoteLen: "any", quoteSource: null, quoteClean: false, quoteFavs: false
+  quoteFrom: "all", quoteLen: "any", quoteSource: null, quoteClean: false, quoteFavs: false,
+  mods: [], deadlinePace: 40,
+  duoNames: ["Player 1", "Player 2"], duoRule: "time", duoTurn: 10, duoMode: "time", duoLength: 60, duoClean: false
 };
 
 export const PRESETS = { words: [25, 50, 100], time: [15, 30, 60, 120], drill: [25, 50, 100] };
@@ -44,6 +46,8 @@ export const SETTINGS = [
   { key: "backspace", label: "Backspace", help: "Limit corrections to train getting it right first time.", options: [["on", "Anywhere"], ["word", "This word only"], ["off", "Off"]] },
   { key: "sudden", label: "Sudden death", help: "One mistake ends the galley. Sudden-death galleys keep their own bests and don't count towards rank.", options: [[false, "Off"], [true, "On"]], restart: true },
   { key: "gate", label: "Accuracy gate", help: "Drop below this accuracy and the galley stops, so you go again. Checked at the end of each word once you've typed 50 keys. Not in races, survival or the daily galleys.", options: [[0, "Off"], [95, "95%"], [97, "97%"], [99, "99%"]], restart: true },
+  { section: "Modifiers", blurb: "Optional rules to stack on a galley. Pick them from ✦ mods at the end of the top bar." },
+  { key: "deadlinePace", label: "Deadline pace", help: "Under the Deadline modifier, each word's window: its letters and a space at this speed, and never less than 0.8 seconds.", options: [[30, "30"], [40, "40"], [50, "50"], [60, "60"], [80, "80"]], restart: true },
   { section: "Practice", blurb: "Ghosts, the pacer, the metronome and drills." },
   { key: "ghost", label: "Ghost", help: "Your best: a faint second caret replaying your best run of the same kind (same length and word list, script or quote length). Pacer: a caret moving steadily at your target pace, to chase or to sit just behind. Racing a run from its results always brings its ghost.", options: [["best", "Your best"], ["pacer", "Pacer"], ["off", "Off"]], restart: true },
   { key: "pace", label: "Target pace", help: "For the pacer and the metronome, in words a minute.", options: [[30, "30"], [40, "40"], [50, "50"], [60, "60"], [70, "70"], [80, "80"], [90, "90"], [100, "100"], [120, "120"], [140, "140"]], when: (c) => c.ghost === "pacer" || c.metronome, restart: true },

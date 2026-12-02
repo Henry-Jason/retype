@@ -9,6 +9,7 @@ import { SNIPPETS } from "../core/code.js";
 import { esc, fmtDuration } from "./util.js";
 import { levelFrom, XP_RULES } from "../core/levels.js";
 import { survivalLabel } from "../core/survival.js";
+import { MODS } from "../core/mods.js";
 import { FEATS, headline } from "../core/feats.js";
 import { ALL_SORTS, ROWS, rarity, rowsDone } from "../core/typecase.js";
 import { UNLOCKS } from "../core/unlocks.js";
@@ -25,7 +26,12 @@ export function resultLabel(r) {
   const extra = [r.kind === "mix" ? "mixed" : r.kind === "drill" ? "drill" : "", r.list && r.list !== "200" ? (LISTS[r.list]?.label || r.list).toLowerCase() : "", r.punct ? "punctuation" : "", r.nums ? "numbers" : "", r.sudden ? "sudden death" : ""].filter(Boolean);
   return [base, ...extra].join(" · ");
 }
-export const bestLabel = (key) => {
+export const bestLabel = (full) => {
+  const [key, mods] = full.split(" mods=");
+  const base = baseLabel(key);
+  return mods ? `${base} · ${mods.split(",").map((m) => (MODS[m]?.label || m).toLowerCase()).join(" + ")}` : base;
+};
+const baseLabel = (key) => {
   if (key.startsWith("quote:")) return `quote · ${key.slice(6)}`;
   if (key.startsWith("survival ")) {
     const p = key.split(" ").slice(1), lives = parseInt(p[0], 10) || 3, floor = p.find((x) => x.startsWith("floor"));

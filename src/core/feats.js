@@ -2,11 +2,15 @@
 // detail such as the word you finally stopped fumbling), in the scrapbook on the Stats page.
 // Pure: checkFeats looks at one finished galley and the progress state after it.
 import { SURVIVAL } from "./survival.js";
+import { comboOf } from "./mods.js";
 
 const SURV = (r) => r.mode === "survival";
 const big = (r, n) => (r.wordsDone || 0) >= n;
 const fast = (wpm) => (r) => (r.kind === "normal" || r.kind === "mix" || r.kind === "daily" || r.kind === "challenge" || r.kind === "room") && (r.mode === "words" || r.mode === "time") && big(r, 25) && r.acc >= 95 && r.wpm >= wpm;
 const survived = (n) => (r) => SURV(r) && big(r, n);
+const has = (r, ...ids) => !r.forfeit && ids.every((id) => (r.mods || []).includes(id));
+// typed to the end: every word of a words galley, the whole clock of a timed one, the whole quote or script
+const toEnd = (r) => !r.forfeit && (r.mode === "time" ? (r.secs || 0) >= (r.length || 0) - 0.5 : (r.wordsDone || 0) >= (r.length || 0));
 
 /**
  * head: the headline (may use {d} for the detail); dek: the line under it; hint: how to earn it,
@@ -55,6 +59,11 @@ export const FEATS = [
   { id: "level10", head: "Typist reaches level 10", dek: "Double figures.", hint: "Reach level 10.", check: (r, c) => c.level >= 10 },
   { id: "level25", head: "Level 25: typist given a key to the building", dek: "And a desk by the window.", hint: "Reach level 25.", check: (r, c) => c.level >= 25 },
   { id: "proofreader", head: "New proofreader appointed", dek: "Earned the hard way: one PP at a time.", hint: "Reach the rank of Proofreader.", check: (r, c) => c.rankIndex >= 4 },
+  { id: "lockout", head: "Typist locks the door and finishes the job", dek: "No restarts, no escape hatch, no regrets.", hint: "Finish a galley of 25+ words under Lockout.", check: (r) => has(r, "lockout") && big(r, 25) && toEnd(r) },
+  { id: "nobs100", head: "Hundred words, backspace untouched", dek: "The key has been reported missing; nobody noticed.", hint: "Finish 100+ words under No backspace at 95% or better.", check: (r) => has(r, "nobs") && big(r, 100) && r.acc >= 95 },
+  { id: "blind", head: "Blind galley comes back clean", dek: "Typed in the dark; not a mark on it when the lights came on.", hint: "A clean galley of 25+ words under Blind.", check: (r) => has(r, "blind") && r.clean && big(r, 25) && toEnd(r) },
+  { id: "combo", head: "'{d}' filed without incident", dek: "A named combination of modifiers, seen through to the end.", hint: "Finish a galley of 25+ words under a named combo (Hot Metal, Deadline Day, Graveyard Shift, Ghost Writer).", check: (r) => { const c = comboOf(r.mods || []); return c && !r.forfeit && big(r, 25) && toEnd(r) ? c.name : false; } },
+  { id: "hotmetal", head: "Hot Metal: perfect galley set blind, with no way back", dek: "No backspace, no feedback, no way out, and not a mark on it.", hint: "An SS galley of 25+ words under Hot Metal (No backspace, Blind and Lockout).", check: (r) => has(r, "nobs", "blind", "lockout") && r.acc >= 100 - 1e-9 && big(r, 25) && toEnd(r) },
   { id: "editor", head: "Editor's chair claimed", dek: "The corner office awaits.", hint: "Reach the rank of Editor.", check: (r, c) => c.rankIndex >= 8 }
 ];
 const BY_ID = new Map(FEATS.map((f) => [f.id, f]));

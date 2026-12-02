@@ -1,3 +1,5 @@
+import { keyMods } from "./mods.js";
+
 // Personal progress: score, personal bests, the daily streak and the long-term weak-word profile.
 // Everything here is pure: it takes plain data and returns plain data, so it can be tested and,
 // later, recomputed on a server from the same stored results.
@@ -15,8 +17,13 @@ export { RANKS, rankFrom, countsForPp as isRanked } from "./pp.js";
 
 /* ---------- personal bests ---------- */
 
-/** Galleys are compared only with the same kind of galley. */
+/** Galleys are compared only with the same kind of galley, and the same modifiers (cosmetic ones aside). */
 export function modeKey(r) {
+  const base = baseKey(r);
+  const m = base && r.mods?.length ? keyMods(r.mods) : [];
+  return base && m.length ? `${base} mods=${m.join(",")}` : base;
+}
+function baseKey(r) {
   if (r.kind === "code") return `code:${r.snippet}`;
   if (r.kind === "quote") return `quote:${quoteBucket(r.length || 0)}`;
   if (r.kind !== "normal") return null;
@@ -35,7 +42,7 @@ export function updateBests(bests, r) {
   // a best needs a real galley behind it: 10 words at least (a whole script in code mode,
   // a whole quote of 5 words or more in quote mode)
   const enough = r.kind === "code" ? true : r.kind === "quote" ? r.wordsDone >= r.length && r.length >= 5 : r.wordsDone >= 10;
-  if (!key || r.mode === "flow" || !enough) return { bests, key, isBest: false, previous: null };
+  if (!key || r.mode === "flow" || !enough || r.forfeit) return { bests, key, isBest: false, previous: null };
   const prev = bests[key] || null;
   if (r.mode === "survival") {
     // the furthest run wins; between runs of the same length, the better score

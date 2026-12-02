@@ -3,6 +3,7 @@
 import { LISTS } from "./words.js";
 import { SNIPPETS } from "./code.js";
 import { LIBRARY, makeQuote } from "./quotes.js";
+import { cleanMods, DEADLINE } from "./mods.js";
 
 const LIMITS = { w: [1, 1000], t: [5, 600] };
 
@@ -24,6 +25,9 @@ export function encodeChallenge(c) {
     else Object.assign(o, { q: c.quote.text, o: c.quote.source || "", b: c.quote.by || "" });
   }
   else Object.assign(o, { s: c.seed >>> 0, n: c.length, l: c.list, p: c.punct ? 1 : 0, u: c.nums ? 1 : 0, d: c.sudden ? 1 : 0 });
+  // modifiers travel too, so your friend types under the same rules (and, for the words ones, the same words)
+  const mods = cleanMods(c.mods || []);
+  if (mods.length) { o.z = mods.join(","); if (mods.includes("deadline") && c.deadline) o.y = c.deadline; }
   if (c.from) {
     const name = (c.from.name || "").trim().slice(0, 20);
     if (name) o.f = name;
@@ -38,26 +42,32 @@ export function decodeChallenge(str) {
   let o;
   try { o = JSON.parse(unb64url(str)); } catch { return null; }
   if (!o || o.v !== 1 || !["w", "t", "c", "q"].includes(o.m)) return null;
+  const extra = {};
+  if (typeof o.z === "string") {
+    const mods = cleanMods(o.z.split(","));
+    if (mods.length) extra.mods = mods;
+    if (mods.includes("deadline")) extra.deadline = DEADLINE.paces.includes(o.y) ? o.y : DEADLINE.pace;
+  }
   const from = Number.isFinite(o.w) && Number.isFinite(o.a) && o.w >= 0 && o.w < 1000 && o.a >= 0 && o.a <= 1000
     ? { name: typeof o.f === "string" ? o.f.slice(0, 20) : "", wpm: o.w, acc: o.a / 10 } : null;
   if (o.m === "c") {
     if (!SNIPPETS.some((s) => s.id === o.x)) return null;
-    return { mode: "code", snippet: o.x, from };
+    return { mode: "code", snippet: o.x, from, ...extra };
   }
   if (o.m === "q") {
     if (o.x != null) {
       const q = LIBRARY.find((x) => x.id === o.x);
-      return q ? { mode: "quote", quote: q, from } : null;
+      return q ? { mode: "quote", quote: q, from, ...extra } : null;
     }
     if (typeof o.q !== "string") return null;
     const r = makeQuote({ text: o.q, source: typeof o.o === "string" ? o.o : "", by: typeof o.b === "string" ? o.b : "" });
-    return r.error ? null : { mode: "quote", quote: { ...r.quote, mine: true, shared: true }, from };
+    return r.error ? null : { mode: "quote", quote: { ...r.quote, mine: true, shared: true }, from, ...extra };
   }
   const [lo, hi] = LIMITS[o.m];
   if (!Number.isInteger(o.n) || o.n < lo || o.n > hi) return null;
   if (!Number.isInteger(o.s) || o.s < 0 || o.s > 0xffffffff) return null;
   if (!LISTS[o.l]) return null;
-  return { mode: o.m === "w" ? "words" : "time", seed: o.s, length: o.n, list: o.l, punct: !!o.p, nums: !!o.u, sudden: !!o.d, from };
+  return { mode: o.m === "w" ? "words" : "time", seed: o.s, length: o.n, list: o.l, punct: !!o.p, nums: !!o.u, sudden: !!o.d, from, ...extra };
 }
 
 /* ---------- the daily galley ---------- */
