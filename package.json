@@ -13,7 +13,7 @@
     "test:rules": "firebase emulators:exec --only firestore,database --project demo-retype \"vitest run --config vitest.rules.config.js\"",
     "emulators": "firebase emulators:start --only auth,firestore,database --project demo-retype",
     "dev:emulators": "vite --mode emulators",
-    "deploy": "npm test && npm run build && firebase deploy --only hosting,firestore:rules,database,functions",
+    "deploy": "npm test && npm run build && firebase deploy --only hosting,firestore:rules,firestore:indexes,database,functions",
     "rules:db": "node scripts/build-db-rules.mjs"
   },
   "devDependencies": {
