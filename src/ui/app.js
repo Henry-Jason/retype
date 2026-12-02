@@ -658,7 +658,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const find = (...parts) => esc(parts.join(" ").toLowerCase());
     const row = (s) => `<div class="opt" data-row="${s.key}" data-find="${find(s.label, s.help || "", s.options.map((o) => o[1]).join(" "))}">
       <div class="txt"><div class="t">${s.label}</div>${s.help ? `<div class="h">${s.help}</div>` : ""}</div>
-      <div class="seg" role="group" aria-label="${s.label}">${s.options.map(([v, l]) => `<button type="button" data-k="${s.key}" data-v='${JSON.stringify(v)}' aria-pressed="${String(cfg[s.key]) === String(v)}">${l}</button>`).join("")}</div></div>`;
+      <div class="seg" role="group" aria-label="${s.label}">${s.options.map(([v, l]) => `<button type="button" data-k="${s.key}" data-v='${JSON.stringify(v)}' aria-pressed="${String(cfg[s.key]) === String(v)}">${l}</button>`).join("")}${s.custom ? customBox(s) : ""}</div></div>`;
+    // a number of your own, beside the presets (lit up when it's the one in use)
+    const customBox = (s) => { const own = !s.options.some(([v]) => String(v) === String(cfg[s.key])); return `<input type="number" class="segnum${own ? " on" : ""}" data-ck="${s.key}" min="${s.custom[0]}" max="${s.custom[1]}" step="1" value="${own ? cfg[s.key] : ""}" placeholder="custom" aria-label="${s.label}: your own value, ${s.custom[0]} to ${s.custom[1]}">`; };
     // the desk: earned pencils, papers and inks; locked ones say what they need
     const have = deskHave();
     const deskRow = (kind, title, help) => `<div class="opt" data-find="${find(title, help, "desk colour unlock")}"><div class="txt"><div class="t">${title}</div><div class="h">${help}</div></div><div class="seg desk" role="group" aria-label="${title}">` +
@@ -719,9 +721,24 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const s = SETTINGS.find((x) => x.key === b.dataset.k);
       cfg[s.key] = JSON.parse(b.dataset.v); saveSettings(cfg); applyDisplay();
       b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      const own = b.parentElement.querySelector("[data-ck]"); if (own) { own.value = ""; own.classList.remove("on"); }
       refreshWhen(); filter();
       if (s.quote) { if (test && test.quote && !test.ended) newTest(quoteSource(test.quote.id)); return; }
       if (s.restart && test && !test.ended && (!test.code || s.key === "indent" || s.key === "size" || s.key === "font")) restart();
+    });
+    v.querySelectorAll("[data-ck]").forEach((inp) => {
+      const s = SETTINGS.find((x) => x.key === inp.dataset.ck);
+      const commit = () => {
+        const n = Math.round(+inp.value);
+        if (!inp.value || !Number.isFinite(n)) return;
+        const val = Math.max(s.custom[0], Math.min(s.custom[1], n));
+        inp.value = val; cfg[s.key] = val; saveSettings(cfg); applyDisplay();
+        inp.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(JSON.parse(x.dataset.v) === val)));
+        inp.classList.toggle("on", !s.options.some(([o]) => o === val));
+        if (s.restart && test && !test.ended && !test.code) restart();
+      };
+      inp.onchange = commit;
+      inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); commit(); inp.blur(); } };
     });
     v.querySelector("#manageQuotes").onclick = () => { location.hash = "quotes"; };
     v.querySelector("#resetSettings").onclick = () => {

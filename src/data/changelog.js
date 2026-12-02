@@ -2,6 +2,12 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.8.3", date: "2026-12-02", title: "Your own target pace",
+    changes: [
+      "Target pace (for the pacer and the metronome) takes a number of your own, 10 to 300 wpm, in the box after the presets in Settings."
+    ]
+  },
+  {
     version: "0.8.2", date: "2026-12-02", title: "No stray letters",
     changes: [
       "\"a\" and \"i\" no longer turn up in galleys unless punctuation is on, where they're proper words (\"I\", \"A\").",

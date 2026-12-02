@@ -910,3 +910,8 @@ html{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-o
 #pencil{border-radius:3px;box-shadow:0 0 0 .5px color-mix(in srgb,var(--pencil) 40%,transparent),0 0 10px -2px color-mix(in srgb,var(--pencil) 45%,transparent)}
 /* the country filter on its own: no divider in front of it */
 .boardpick > .boardsep:first-child{display:none}
+/* a number of your own beside a setting's presets */
+.seg .segnum{width:76px;border:1px solid transparent;border-radius:var(--r-ctl,6px);background:none;color:var(--desk-muted);font:600 13px var(--ui);padding:5px 8px;-moz-appearance:textfield}
+.seg .segnum::-webkit-inner-spin-button{opacity:.4}
+.seg .segnum:focus{outline:none;border-color:var(--desk-line);background:var(--paper);color:var(--desk-ink)}
+.seg .segnum.on{background:var(--paper);color:var(--desk-ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
