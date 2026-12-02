@@ -10,7 +10,7 @@ describe("changelog", () => {
   });
   it("shows what you haven't seen", () => {
     expect(unseen(VERSION)).toEqual([]);
-    expect(unseen("0.6.0").map((e) => e.version)).toEqual(["0.8.1", "0.8.0", "0.7.0", "0.6.2", "0.6.1"]);
+    expect(unseen("0.6.0").map((e) => e.version)).toEqual(["0.8.2", "0.8.1", "0.8.0", "0.7.0", "0.6.2", "0.6.1"]);
     expect(unseen(null)).toHaveLength(1);
   });
 });

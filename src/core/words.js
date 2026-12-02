@@ -15,15 +15,17 @@ export const LISTS = {
  * Generate a galley of n words.
  * weak/ratio: in a drill, that share of words is drawn from the weak list instead. The weak list is
  * plain words (equally likely) or { word, w } (likelier the heavier w is, so the worst come up most).
- * The same word never appears twice in a row.
+ * The same word never appears twice in a row, and single letters (a, i) only come up with punctuation
+ * on (singles overrides that, for callers that add the punctuation themselves).
  */
-export function genWords(n, { rand, list = "200", weak = null, ratio = 0, punct = false, nums = false } = {}) {
+export function genWords(n, { rand, list = "200", weak = null, ratio = 0, punct = false, nums = false, singles = punct } = {}) {
   const pool = (LISTS[list] || LISTS["200"]).words;
   const out = [];
   let guard = 0;
   while (out.length < n && guard++ < n * 50) {
     const w = weak && weak.length && rand() < ratio ? pickWeak(rand, weak) : pick(rand, pool);
-    if (w !== out[out.length - 1]) out.push(w);
+    // "a" and "i" only with punctuation on, where they read as words ("I", "A") rather than stray letters
+    if (w !== out[out.length - 1] && (singles || w.length > 1)) out.push(w);
   }
   return decorate(out, { rand, punct, nums });
 }

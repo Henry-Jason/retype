@@ -88,3 +88,16 @@ describe("weighted drill words", () => {
     expect(heavy).toBeGreaterThan(light * 3);
   });
 });
+
+describe("single letters", () => {
+  it("a and i only turn up with punctuation on", async () => {
+    const { genWords: gen } = await import("../src/core/words.js");
+    const { mulberry32: m } = await import("../src/core/rng.js");
+    const plain = gen(3000, { rand: m(4), list: "200" });
+    expect(plain.some((w) => w.length === 1)).toBe(false);
+    const punct = gen(3000, { rand: m(4), list: "200", punct: true });
+    expect(punct.some((w) => /^[ai][.,?]?$/i.test(w))).toBe(true);
+    const { survivalSeq } = await import("../src/core/survival.js");
+    expect(survivalSeq(7, 400).some((w) => w.length === 1)).toBe(false);
+  });
+});

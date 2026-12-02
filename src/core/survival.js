@@ -42,10 +42,10 @@ export function survivalWords(start, n, { rand, punct = false, nums = false, pre
   while (out.length < n) {
     const r = regionAt(i), next = REGIONS.find((x) => x.at > i);
     const take = Math.min(n - out.length, next ? next.at - i : Infinity);
-    let chunk = genWords(take, { rand, list: r.list });
+    let chunk = genWords(take, { rand, list: r.list, singles: punct });
     const last = out.length ? out[out.length - 1] : prev;
     let guard = 0;
-    while (chunk[0] === last && guard++ < 20) chunk = genWords(take, { rand, list: r.list });
+    while (chunk[0] === last && guard++ < 20) chunk = genWords(take, { rand, list: r.list, singles: punct });
     out.push(...chunk); i += take;
   }
   // decorate the lot in one go so sentences run across region boundaries

@@ -2,6 +2,13 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.8.2", date: "2026-12-02", title: "No stray letters",
+    changes: [
+      "\"a\" and \"i\" no longer turn up in galleys unless punctuation is on, where they're proper words (\"I\", \"A\").",
+      "That changes which words a seed deals, so challenge links made before today give different words, and today's daily changes once."
+    ]
+  },
+  {
     version: "0.8.1", date: "2026-12-02", title: "A softer finish",
     changes: [
       "Rounder corners on cards, buttons and menus, and soft shadows in place of hard border lines.",
