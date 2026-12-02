@@ -872,3 +872,41 @@ body.nightshift.ended .stage{filter:none}
 .boardsep{width:1px;height:18px;background:var(--hairline);margin:0 4px}
 .flag{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
 #boardCountry{max-width:260px}
+
+/* ---------- a softer finish (v0.8.1): rounder corners, softer edges, smoother tilted pieces and small text ---------- */
+
+/* 1. Rounder corners: cards, sheets and panels get a real radius; buttons and chips follow */
+:root{--r-card:14px;--r-ctl:9px;--r-pill:7px}
+.scard,.sheet,.card,.modspanel,.todaymenu,.whatsnew,.welcome{border-radius:var(--r-card)}
+/* the till roll stays square: it is torn paper */
+.sheet{overflow:hidden}
+.go,.navbtn,.gear,.mchip,.chin,.boardsel,.cfgsel,.duonames input.duoname{border-radius:var(--r-ctl)}
+.seg,.modes{border-radius:calc(var(--r-ctl) + 3px)}
+.seg button,.modes button{border-radius:var(--r-ctl)}
+.done .pb,.done .rankup,.done .xp,.done .ppb,.navbtn .badge,.modsbtn .badge{border-radius:var(--r-pill)}
+.toast{border-radius:12px}
+kbd{border-radius:5px}
+
+/* 2. Softer edges: hairline borders fade into the desk, with a gentle lift instead of a hard line */
+.scard,.sheet,.card,.go,.navbtn,.gear{border-color:color-mix(in srgb,var(--desk-line) 55%,transparent)}
+.scard,.sheet{box-shadow:0 1px 2px rgba(20,25,35,.05),0 8px 24px -14px rgba(20,25,35,.22)}
+.card{box-shadow:0 1px 2px rgba(20,25,35,.04)}
+.go:hover,.navbtn:hover{box-shadow:0 2px 8px -3px rgba(20,25,35,.18)}
+/* the paper strips: no ruler-hard top and bottom lines, a soft shadow instead */
+.stage,.done{border-block-color:transparent;box-shadow:0 1px 0 rgba(20,25,35,.04),0 10px 30px -18px rgba(20,25,35,.3),0 -1px 0 rgba(20,25,35,.03)}
+.tbl td{border-top-color:color-mix(in srgb,var(--hairline) 70%,transparent)}
+.receipt{box-shadow:0 14px 30px -16px rgba(0,0,0,.35)}
+
+/* 3. Smoother rotated pieces: the stamp, the flourishes and the clippings draw with soft edges */
+.stamp,.flourish,.clip,.seal,.ceremony .cpage{backface-visibility:hidden;will-change:transform;outline:1px solid transparent}
+.stamp{border-width:3px;border-radius:12px;filter:drop-shadow(0 0 .4px currentColor)}
+
+/* 4. Text: the small numbers move off thin Courier to a mono with better screen hinting; smoother rendering everywhere */
+html{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+.tbl td,.lane,.receipt,.paperstat span,.mchip small,.modhud .mtags i,.modchips i{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.tbl td{font-size:13.5px}
+
+/* 5. The pencil: rounded ends and a faint glow, so it doesn't read as a block of pixels */
+#pencil{border-radius:3px;box-shadow:0 0 0 .5px color-mix(in srgb,var(--pencil) 40%,transparent),0 0 10px -2px color-mix(in srgb,var(--pencil) 45%,transparent)}
+/* the country filter on its own: no divider in front of it */
+.boardpick > .boardsep:first-child{display:none}

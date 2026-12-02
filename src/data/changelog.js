@@ -2,6 +2,13 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.8.1", date: "2026-12-02", title: "A softer finish",
+    changes: [
+      "Rounder corners on cards, buttons and menus, and soft shadows in place of hard border lines.",
+      "Smoother edges on the tilted stamp and clippings, and a screen-friendlier font for small numbers in tables and the till roll."
+    ]
+  },
+  {
     version: "0.8.0", date: "2026-12-02", title: "More boards",
     changes: [
       "A board for each kind of galley: words (25, 50, 100) and time (15 to 120 seconds) on every word list, with or without punctuation, and survival by lives and floor. Your best goes on automatically, and the finish screen says where it put you.",
