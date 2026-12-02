@@ -451,6 +451,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         ${on.includes("deadline") ? `<label class="sub">Deadline pace <select class="cfgsel" id="dlPace">${DEADLINE.paces.map((v) => `<option value="${v}"${v === cfg.deadlinePace ? " selected" : ""}>${v} wpm</option>`).join("")}</select></label>` : ""}
         ${n ? `<button type="button" class="linkbtn" id="modsClear">Clear all</button>` : ""}</div>`;
     g.appendChild(p);
+    placeInView(p);
     const again = () => { saveSettings(cfg); newTest(plain(test.source)); };
     p.querySelectorAll("[data-mod]").forEach((x) => x.onclick = () => {
       const id = x.dataset.mod;
@@ -459,6 +460,14 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     });
     p.querySelector("#dlPace")?.addEventListener("change", (e) => { cfg.deadlinePace = +e.target.value; again(); });
     p.querySelector("#modsClear")?.addEventListener("click", () => { cfg.mods = []; cfg.sudden = false; again(); });
+  }
+  // a pop-out panel opens under its button towards the side with room, and never past the window's edge
+  function placeInView(el) {
+    el.style.left = "0"; el.style.right = "auto"; el.style.transform = "";
+    const r = el.getBoundingClientRect(), room = document.documentElement.clientWidth - 12;
+    if (r.right > room) el.style.transform = `translateX(${Math.round(room - r.right)}px)`;
+    const r2 = el.getBoundingClientRect();
+    if (r2.left < 12) el.style.transform = `translateX(${Math.round(12 - r.left)}px)`;
   }
   // where the galley on screen is, for which modifiers apply to it
   const whereNow = () => !test ? { kind: "normal", mode: cfg.mode } : { kind: test.source.kind, mode: test.code ? "code" : test.quote ? "quote" : test.flow ? "flow" : test.opts.mode, code: test.code, quote: !!test.quote, race: !!test.race };

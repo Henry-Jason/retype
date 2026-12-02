@@ -2,6 +2,10 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.8.4", date: "2026-12-02", title: "Mods menu fix",
+    changes: ["Fixed: when the ✦ mods button wrapped onto a second line (60-second galleys, for one), its menu opened off the left edge of the window."]
+  },
+  {
     version: "0.8.3", date: "2026-12-02", title: "Your own target pace",
     changes: [
       "Target pace (for the pacer and the metronome) takes a number of your own, 10 to 300 wpm, in the box after the presets in Settings."
