@@ -40,8 +40,8 @@ function baseKey(r) {
     const v = r.surv || {};
     return ["survival", `${v.lives || 3}l`, v.regen ? "regen" : "", v.floor ? `floor${v.floor}` : "", r.punct ? "punct" : "", r.nums ? "nums" : ""].filter(Boolean).join(" ");
   }
-  const len = r.mode === "time" ? `${r.length}s` : r.mode === "words" ? `${r.length}w` : r.mode;
-  return [r.mode === "time" || r.mode === "words" ? len : r.mode, r.list, r.punct ? "punct" : "", r.nums ? "nums" : "", r.sudden ? "sudden" : ""].filter(Boolean).join(" ");
+  const len = r.mode === "time" ? `${r.length}s` : r.mode === "words" ? `${r.length}w` : r.mode === "marathon" ? `marathon${r.length}` : r.mode;
+  return [r.mode === "time" || r.mode === "words" || r.mode === "marathon" ? len : r.mode, r.list, r.punct ? "punct" : "", r.nums ? "nums" : "", r.sudden ? "sudden" : ""].filter(Boolean).join(" ");
 }
 
 /** Best per mode is the highest score; ties go to the faster run. Returns the updated table and what changed. */
@@ -50,7 +50,7 @@ export function updateBests(bests, r) {
   // a best needs a real galley behind it: 10 words at least (a whole script in code mode,
   // a whole quote of 5 words or more in quote mode)
   const enough = r.kind === "code" ? true : r.kind === "quote" ? r.wordsDone >= r.length && r.length >= 5 : r.wordsDone >= 10;
-  if (!key || r.mode === "flow" || !enough || r.forfeit) return { bests, key, isBest: false, previous: null };
+  if (!key || r.mode === "flow" || !enough || r.forfeit || r.dnf) return { bests, key, isBest: false, previous: null };
   const prev = bests[key] || null;
   if (r.mode === "survival") {
     // the furthest run wins; between runs of the same length, the better score

@@ -5,7 +5,7 @@ import { SNIPPETS } from "./code.js";
 import { LIBRARY, makeQuote } from "./quotes.js";
 import { cleanMods, DEADLINE } from "./mods.js";
 
-const LIMITS = { w: [1, 1000], t: [5, 600] };
+const LIMITS = { w: [1, 5000], t: [5, 600] };
 
 /* ---------- links ---------- */
 

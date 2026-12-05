@@ -70,6 +70,12 @@ describe("galley results", () => {
     await assertFails(setDoc(doc(as("ana"), "users/ana/results/r1"), result("r1", "ben")));
     await assertFails(setDoc(doc(as("ana"), "users/ana/results/r1"), result("r2", "ana")));
   });
+  it("takes a full marathon, and nothing much past it", async () => {
+    const words = Array.from({ length: 8500 }, () => "the");
+    await assertSucceeds(setDoc(doc(as("ana"), "users/ana/results/m1"), result("m1", "ana", { mode: "marathon", length: 42195, targets: words, keys: "K2" + "x".repeat(600000) })));
+    await assertFails(setDoc(doc(as("ana"), "users/ana/results/m2"), result("m2", "ana", { mode: "marathon", targets: [...words, "cat"] })));
+    await assertFails(setDoc(doc(as("ana"), "users/ana/results/m3"), result("m3", "ana", { mode: "marathon", keys: "x".repeat(880000) })));
+  });
   it("takes drill galleys", async () => {
     await assertSucceeds(setDoc(doc(as("ana"), "users/ana/results/r9"), result("r9", "ana", { kind: "drill" })));
   });

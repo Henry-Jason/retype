@@ -1,6 +1,7 @@
 // The decisions behind the PP board, kept free of Firebase so they can be tested directly.
 import { verifyForBoard } from "./shared/core/verify.js";
 import { ppFor, playOf, mergeTop, totalPp, countsForPp } from "./shared/core/pp.js";
+import { decodeKeys } from "./shared/core/keylog.js";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -24,7 +25,8 @@ export function ppPlay({ uid, rid, result, now }) {
 /** How many words the keystroke log actually reaches (so wordsDone can't be inflated). */
 function wordsReached(result) {
   let keys = result.keys;
-  if (typeof keys === "string") { try { keys = JSON.parse(keys); } catch { return 0; } }
+  keys = decodeKeys(keys);
+  if (!keys) return 0;
   let last = -1;
   for (const k of keys) if (k[5] !== 2 && k[0] > last) last = k[0];
   // the last word reached may be unfinished; a words galley ends on its last word, a time galley mid-word

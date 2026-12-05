@@ -2,6 +2,15 @@
 // (package.json must match; a test checks). Each change is a short line a player would care about.
 export const CHANGELOG = [
   {
+    version: "0.9.0", date: "2026-12-05", title: "Marathons, and much longer galleys",
+    changes: [
+      "Marathon, under Words: a 5K, 10K, half or full marathon, measured in characters (a character is a metre, so the full one is 42,195). Kilometre markers in the text, a row on the till roll at each one, and splits with a fatigue chart at the end. Esc drops out.",
+      "Custom word galleys now go up to 5,000 words (from 1,000), and flow runs to 8,000.",
+      "Long galleys stay quick: only the stretch around the caret is laid out, so word 5,000 types like word 5.",
+      "Galleys are stored more compactly, so long ones fit in your account."
+    ]
+  },
+  {
     version: "0.8.6", date: "2026-12-02", title: "A round of visual fixes",
     changes: [
       "Fixed: chosen modifiers in the ✦ mods menu were underlined and squashed, borrowing the top bar's style.",

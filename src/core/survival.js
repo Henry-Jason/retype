@@ -11,7 +11,7 @@ export const SURVIVAL = {
   floors: [0, 20, 30, 40, 60], // wpm; 0 is off
   window: 10,                // the speed floor looks at your last this-many words
   regenEvery: 50,            // with regen on: a life back after this many clean words in a row
-  maxWords: 1990             // the roll runs out here (a stored galley holds up to 2,000 words)
+  maxWords: 1990             // the roll runs out here (it was the stored-galley limit once; kept so old bests still compare)
 };
 
 // Where each word list takes over. The marker above the first word of each region says so.

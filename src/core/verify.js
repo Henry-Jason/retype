@@ -6,6 +6,7 @@
 // each word is rebuilt from the last character typed at each position, and speed and accuracy
 // are recomputed. It then compares them with what the browser claimed.
 import { mulberry32 } from "./rng.js";
+import { decodeKeys } from "./keylog.js";
 import { genWords } from "./words.js";
 import { dailySeed, DAILY } from "./challenge.js";
 import { score } from "./progress.js";
@@ -27,7 +28,8 @@ const fail = (reason) => ({ ok: false, reason });
  */
 export function rescore(result) {
   let keys = result.keys;
-  if (typeof keys === "string") { try { keys = JSON.parse(keys); } catch { return fail("unreadable keystroke log"); } }
+  keys = decodeKeys(keys);
+  if (!keys) return fail("unreadable keystroke log");
   const targets = result.targets;
   if (!Array.isArray(keys) || !Array.isArray(targets) || !keys.length || !targets.length) return fail("empty galley");
 
@@ -109,7 +111,7 @@ export function verifyDailySurvival(result) {
   const words = survivalSeq(result.seed, Math.max(t.length, done + 1));
   if (!t.length || t.some((w, i) => w !== words[i])) return fail("not that day's words");
   let keys = result.keys;
-  if (typeof keys === "string") { try { keys = JSON.parse(keys); } catch { return fail("unreadable keystroke log"); } }
+  keys = decodeKeys(keys);
   if (!Array.isArray(keys)) return fail("unreadable keystroke log");
   const life = replayLives(keys, words, DAILY_SURV, Number(result.secs) || null);
   if (!life.ok) return life;

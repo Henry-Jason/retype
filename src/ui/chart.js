@@ -11,15 +11,22 @@ export function renderChart(box, legend, d, r, ctx) {
 /** ctx: { targets, code, lineNo } for the tooltip text. */
 export function drawChart(box, d, ctx) {
   if (!d.pts.length) { box.innerHTML = ""; return; }
+  // long galleys (thousands of words): draw about 3,000 points, keeping every mistake
+  const full = d;
+  if (d.pts.length > 3000) {
+    const every = Math.ceil(d.pts.length / 3000), last = d.pts.length - 1;
+    d = { ...d, pts: d.pts.filter((p, i) => i % every === 0 || i === last || !p.k.ok) };
+  }
   const W = Math.max(300, box.clientWidth), H = 240, L = 40, R = 14, Tp = 14, B = 28;
   const vals = d.pts.flatMap((p) => [p.act, p.raw, p.burst]).filter((v) => v != null);
   const top = Math.max(20, ...vals);
   const step = top > 200 ? 50 : top > 100 ? 25 : top > 50 ? 20 : 10, maxV = Math.ceil((top * 1.08) / step) * step;
   const X = (s) => L + (s / d.T) * (W - L - R), Y = (v) => Tp + (1 - Math.min(v, maxV) / maxV) * (H - Tp - B);
-  const tstep = [1, 2, 5, 10, 15, 30, 60, 120].find((t) => d.T / t <= 10) || 300;
+  const tstep = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((t) => d.T / t <= 10) || 900;
+  const tlabel = (s) => (tstep >= 60 ? `${s / 60}m` : `${s}s`);
   let g = "";
   for (let v = 0; v <= maxV; v += step) g += `<line class="cg" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"></line><text class="cy" x="${L - 8}" y="${Y(v) + 4}">${v}</text>`;
-  for (let s = 0; s <= d.T + 1e-9; s += tstep) g += `<text class="cx" x="${X(s)}" y="${H - 8}">${s}s</text>`;
+  for (let s = 0; s <= d.T + 1e-9; s += tstep) g += `<text class="cx" x="${X(s)}" y="${H - 8}">${tlabel(s)}</text>`;
   const path = (k) => {
     let out = "", pen = false;
     for (const p of d.pts) {
@@ -37,7 +44,7 @@ export function drawChart(box, d, ctx) {
     const x = X(Math.min(p.s, d.T)), y = H - B - 7 - n * 9;
     errs += `<path class="c-err" d="M${x - 3.5},${y - 3.5}L${x + 3.5},${y + 3.5}M${x + 3.5},${y - 3.5}L${x - 3.5},${y + 3.5}"></path>`;
   }
-  const bursts = d.pts.filter((p) => p.burst != null).map((p) => `<circle class="c-burst" cx="${X(p.s).toFixed(1)}" cy="${Y(p.burst).toFixed(1)}" r="3.5"></circle>`).join("");
+  const bursts = (full.pts.length > 3000 ? [] : d.pts).filter((p) => p.burst != null).map((p) => `<circle class="c-burst" cx="${X(p.s).toFixed(1)}" cy="${Y(p.burst).toFixed(1)}" r="3.5"></circle>`).join("");
   box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Speed over the galley, one point per keystroke: actual and raw words per minute, burst speed per word, and mistakes">
     ${g}<path class="c-area" d="${area}"></path><path class="c-raw" d="${path("raw")}"></path><path class="c-act" d="${path("act")}"></path>
     ${bursts}${errs}${last ? `<circle class="c-end" cx="${X(last.s).toFixed(1)}" cy="${Y(last.act).toFixed(1)}" r="4"></circle>` : ""}

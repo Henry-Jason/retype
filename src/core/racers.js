@@ -9,6 +9,7 @@
 // their latest qualifying run, written only by the collectGhost Cloud Function.
 import { score } from "./progress.js";
 import { ghostTimeline, charsAt, timeAt } from "./ghost.js";
+import { decodeKeys, encodeKeys } from "./keylog.js";
 
 export const GHOSTS = {
   perRace: 3,
@@ -32,9 +33,10 @@ export function quickKind(r) {
 export function poolEntry({ uid, result, name, wpm, acc, now }) {
   const mode = quickKind(result);
   if (!mode || result.lend === false) return null;
-  const keys = typeof result.keys === "string" ? result.keys : JSON.stringify(result.keys || []);
+  const list = decodeKeys(result.keys) || [];
+  const keys = encodeKeys(list);
   if (!(wpm >= GHOSTS.minWpm && wpm <= GHOSTS.maxWpm)) return null;
-  if ((keys.match(/\],\[/g) || []).length + 1 > GHOSTS.maxKeys) return null;
+  if (list.length > GHOSTS.maxKeys) return null;
   return {
     mode,
     doc: { uid, name: name || "A typist", wpm: Math.round(wpm * 10) / 10, acc: Math.round(acc * 10) / 10, words: result.wordsDone, secs: Math.round((result.secs || 0) * 100) / 100, keys, targets: result.targets.slice(0, result.wordsDone + 1), at: now }
@@ -78,7 +80,7 @@ export function ghostTrack(g) {
     return { tl: { pts: [[0, 0], [60000, perMs * 60000]], end: 60000, reach: perMs * 60000, total: Infinity }, carry: true };
   }
   let keys = g.keys;
-  if (typeof keys === "string") { try { keys = JSON.parse(keys); } catch { keys = []; } }
+  keys = decodeKeys(keys) || [];
   const targets = Array.isArray(g.targets) ? g.targets : Object.values(g.targets || {});
   const tl = ghostTimeline(keys, targets);
   return { tl, carry: tl.reach >= tl.total, survEnd: tl.end };

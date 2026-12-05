@@ -5,7 +5,8 @@ import { genWords, shuffleSpread, pairDrill, LISTS } from "../core/words.js";
 import { analyse, describe } from "../core/analysis.js";
 import { chartData } from "../core/chart-data.js";
 import { SNIPPETS, scriptLines } from "../core/code.js";
-import { buildResult } from "../core/result.js";
+import { buildResult, MAX_GALLEY_WORDS } from "../core/result.js";
+import { MARATHON, distanceById, distanceByChars, fmtKm, fmtTime, toTheLine, markerAt, splitsFrom, paceShape, packSplits } from "../core/marathon.js";
 import { streak, dayKey, score, modeKey, paceVsBest, drillPool, DRILL_FOCUS } from "../core/progress.js";
 import { rankFrom, grade } from "../core/pp.js";
 import { encodeChallenge, decodeChallenge, dailySeed, compare, DAILY } from "../core/challenge.js";
@@ -237,6 +238,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   const ICON_PODIUM = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21V8h6v13M3 21v-8h6M15 21v-5h6v5M2 21h20M12 2.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 4.6l2-.3z"/></svg>`;
   const ICON_CHART = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>`;
   // The bar above the paper: what to type (one switch), then only that kind's options.
+  const AHEAD = 200; // words laid out ahead of the caret in a long galley
   let todayOpen = false, modsOpen = false, welcomeOff = null, closeCeremony = null;
   function currentTab() {
     if (!test || test.race) return null;
@@ -247,7 +249,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (k === "drill") return "drill";
     if (k === "duo") return "duo";
     if (k === "normal" && test.survival) return "survival";
-    if (k === "normal") return cfg.mode === "flow" ? "time" : cfg.mode;
+    if (k === "normal") return cfg.mode === "flow" ? "time" : cfg.mode === "marathon" ? "words" : cfg.mode;
     return null; // practice, challenge: the tag says what it is
   }
   function renderConfig() {
@@ -290,7 +292,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     // a length: presets, then a custom number
     const lengths = (mode, extra) => {
       const g = group();
-      const active = tab === mode && cfg.mode !== "flow";
+      const active = tab === mode && cfg.mode !== "flow" && cfg.mode !== "marathon";
       for (const v of PRESETS[mode]) g.appendChild(btn(v, active && cfg[mode] === v, () => applyConfig(mode, v)));
       const isCustom = !PRESETS[mode].includes(cfg[mode]);
       if (editing === mode) {
@@ -337,6 +339,11 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         f.title = "Flow: no clock and no end; Esc finishes"; f.setAttribute("aria-label", "Flow: no clock");
         g.appendChild(f);
       } : null);
+      if (tab === "words") {
+        // a marathon: so many characters (a character is a metre), with km markers and splits
+        select("Marathon", cfg.mode === "marathon" ? cfg.marathon : "", [["", cfg.mode === "marathon" ? "No marathon" : "Marathon…"], ...MARATHON.distances.map((d) => [d.id, d.menu])],
+          (v) => set(v ? { mode: "marathon", marathon: v } : { mode: "words" }));
+      }
       sep(); wordList(); extras();
     } else if (tab === "survival") {
       sep();
@@ -797,11 +804,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (source.kind === "drill" && !source.built) source = buildDrill(source);
     const code = source.kind === "code", practice = source.kind === "practice", quoteMode = source.kind === "quote" || (source.kind === "room" && source.opts?.mode === "quote");
     // survival is its own kind of run; a mixed galley started from it falls back to words
-    const mode = cfg.mode === "survival" && source.kind !== "normal" ? "words" : cfg.mode;
-    const o = source.opts || { mode, length: mode === "time" ? cfg.time : cfg.words, list: cfg.list, punct: cfg.punct, nums: cfg.nums, sudden: cfg.sudden, ...(mode === "survival" ? { surv: survivalOpts(cfg) } : {}) };
+    const mode = (cfg.mode === "survival" || cfg.mode === "marathon") && source.kind !== "normal" ? "words" : cfg.mode;
+    const o = source.opts || { mode, length: mode === "time" ? cfg.time : mode === "marathon" ? distanceById(cfg.marathon).chars : cfg.words, list: cfg.list, punct: cfg.punct, nums: cfg.nums, sudden: cfg.sudden, ...(mode === "survival" ? { surv: survivalOpts(cfg) } : {}) };
     const flow = !code && !practice && !quoteMode && o.mode === "flow";
     const survival = (source.kind === "normal" || source.kind === "dsurv" || source.kind === "room") && o.mode === "survival";
-    const infinite = !code && !practice && !quoteMode && (o.mode === "time" || flow || survival);
+    const marathon = source.kind === "normal" && !code && !practice && !quoteMode && o.mode === "marathon";
+    const infinite = !code && !practice && !quoteMode && (o.mode === "time" || flow || survival || marathon);
     const seed = source.seed ?? randomSeed(), rand = mulberry32(seed);
     const genOpts = { rand, list: o.list, weak: source.weak || null, ratio: source.ratio || 0, punct: o.punct, nums: o.nums };
     // modifiers: yours, or a challenger's (so you type under the same rules); none in races or the dailies
@@ -820,6 +828,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     else if (survival) targets = nextBatch([], { rand, punct: o.punct, nums: o.nums });
     else if (source.kind === "drill" && source.drill === "ladder" && source.words.length >= 3) { ladder = newLadder(source.words); targets = nextRound(ladder, rand); }
     else targets = gen(infinite ? 80 : o.length);
+    // a marathon's course: words up to the line and no further
+    let course = null;
+    if (marathon) {
+      const c = toTheLine(targets, { covered: 0, n: 0 }, o.length);
+      targets = c.words; course = { distance: o.length, covered: c.covered, n: c.n, done: c.done, off: [], nextKm: 1, laps: [] };
+    }
     const sprint = source.kind === "drill" && source.drill === "sprint";
     // the accuracy gate: solo galleys only, and not sprints, which are meant to be ragged at the edges
     const gate = cfg.gate && !survival && !sprint && ["normal", "drill", "practice", "quote", "challenge", "code"].includes(source.kind) ? cfg.gate : 0;
@@ -827,7 +841,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       ladder, sprint: sprint ? { len: source.len, pace: source.pace, pacer: source.pacer, kind: null, pacing: null } : null, gate, gated: false, faded: false,
       source: { ...source, seed }, seed, rand, genOpts, targets, typed: targets.map(() => ""), werr: targets.map(() => 0),
       cur: 0, first: 0, committed: 0, infinite, flow, limit: o.mode === "time" && infinite ? o.length : null, opts: o,
-      sudden: !!o.sudden && !code && !practice && !flow && !quoteMode && !survival, died: false, quote: quoteMode ? source.quote : null,
+      sudden: !!o.sudden && !code && !practice && !flow && !quoteMode && !survival && !marathon, died: false, marathon: course, fixedEnd: !!course?.done, quote: quoteMode ? source.quote : null,
       // your best run of this kind, flagged on the galley where it ended
       ghost: survival && source.kind === "normal" ? (state.bests[modeKey({ kind: "normal", mode: "survival", surv: o.surv, punct: o.punct, nums: o.nums, mods })]?.words ?? null) : null, beatGhost: false,
       survival, lives: survival ? o.surv.lives : null, charged: new Set(), cleanRun: 0, commits: [], floorSince: 0, floorAt: 0, lost: { miss: 0, slow: 0 }, regained: 0,
@@ -862,6 +876,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     }
     setSoft(mods.includes("night"));
     document.body.classList.toggle("flow", flow);
+    document.body.classList.toggle("marathon", marathon);
     stage.classList.toggle("galley", test.layout === "galley");
     stage.classList.toggle("page", test.layout === "page");
     stage.classList.toggle("code", code);
@@ -873,7 +888,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     wordEls = []; track.replaceChildren();
     if (test.layout === "page") track.appendChild(pencil); else stage.appendChild(pencil);
     pencil.style.transform = ""; track.style.transform = "";
-    code ? renderCode() : renderFrom(0);
+    test.rendered = 0;
+    code ? renderCode() : renderFrom(0, AHEAD);
     during.hidden = false; after.hidden = true;
     pencil.classList.add("idle");
     // the best to pace against: same kind of galley (only ordinary ones keep bests)
@@ -938,6 +954,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (test.sudden) extra.push("sudden death");
     if (test.survival) extra.push(`Survival · ${survivalLabel(test.opts.surv)} · <b id="survWords">${test.committed}</b> words${test.ghost != null ? ` · <span id="survToBest"></span>` : ""}`);
     if (test.flow) extra.push("flow: no clock, no end");
+    if (test.marathon) extra.push(`${esc(distanceByChars(test.marathon.distance)?.name || "Marathon")} · ${test.marathon.distance.toLocaleString()} characters, a metre each · esc to drop out`);
     if (s.kind === "dsurv") {
       tag.hidden = false;
       tag.innerHTML = `<span>Daily survival · ${dayLabel(s.day)} · ${survivalLabel(test.opts.surv)} · your first attempt today counts · <b id="survWords">${test.committed}</b> words</span><button type="button" id="exitTag">Leave</button>`;
@@ -1040,6 +1057,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     else if (test.survival) {
       if (test.ghost) { frac = Math.min(1, test.committed / (test.ghost + 1)); pace = test.beatGhost ? "ahead" : null; }
     } else if (test.limit) frac = test.startT == null ? 1 : Math.max(0, 1 - elapsed() / test.limit);
+    else if (test.marathon) frac = groundNow() / test.marathon.distance;
     else if (!test.infinite) frac = test.committed / test.targets.length;
     if (frac == null) { el.hidden = true; return; }
     el.hidden = false;
@@ -1073,6 +1091,9 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       const sw = $("#survWords"); if (sw) sw.textContent = test.committed;
       const tb = $("#survToBest");
       if (tb) { const left = test.ghost - test.committed + 1; tb.textContent = test.beatGhost ? "past your best" : left <= 20 ? `${left} to beat your best` : `best ${test.ghost}`; tb.classList.toggle("close", !test.beatGhost && left <= 20); }
+    } else if (test.marathon) {
+      progLabel.textContent = "Distance";
+      liveProg.textContent = `${fmtKm(groundNow())} / ${fmtKm(test.marathon.distance)}`;
     } else if (test.flow) {
       progLabel.textContent = "Time";
       liveProg.textContent = clock(Math.floor(elapsed()));
@@ -1104,11 +1125,19 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   }
 
   /* ---------- rendering ---------- */
-  function renderFrom(i) {
+  // Long galleys (thousands of words) are laid out a stretch at a time: AHEAD words beyond the
+  // caret at most, and in the galley strip the words well behind it are folded into one empty spacer
+  // of the same width, so the page has the same few hundred words to paint at word 10 or word 8,000.
+  function renderFrom(i, upto = Infinity) {
     const frag = document.createDocumentFragment();
-    for (; i < test.targets.length; i++) {
+    for (const end = Math.min(test.targets.length, upto); i < end; i++) {
       const el = document.createElement("span"); el.className = "w";
-      const region = test.survival ? regionStart(i) : null;
+      let region = test.survival ? regionStart(i) : null;
+      if (test.marathon) {
+        const off = test.marathon.off;
+        off[i] = i ? off[i - 1] + test.targets[i - 1].length + 1 : 0;
+        region = markerAt(i, off, test.marathon.distance);
+      }
       if (region) el.classList.add("rstart");
       if (test.ghost != null && i === test.ghost) el.classList.add("ghost");
       for (const ch of test.targets[i]) { const s = document.createElement("span"); s.className = "l"; s.textContent = ch; el.appendChild(s); }
@@ -1124,6 +1153,22 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       wordEls[i] = el; frag.appendChild(el);
     }
     track.appendChild(frag);
+    test.rendered = Math.max(test.rendered || 0, i);
+  }
+  function renderAhead() {
+    if (test.code || test.rendered >= test.targets.length || test.rendered - test.cur > AHEAD / 2) return;
+    renderFrom(test.rendered, test.cur + AHEAD); measure();
+  }
+  function trimBehind() {
+    if (test.layout !== "galley" || test.code) return;
+    const keep = test.cur - 40;
+    if (keep - test.first < 80 || !wordEls[keep]) return;
+    const left = wordEls[keep].offsetLeft;
+    let spacer = track.querySelector(":scope > .spacer");
+    if (!spacer) { spacer = document.createElement("span"); spacer.className = "spacer"; spacer.setAttribute("aria-hidden", "true"); track.prepend(spacer); }
+    for (let i = test.first; i < keep; i++) wordEls[i]?.remove();
+    spacer.style.width = Math.max(0, left - spacer.offsetLeft) + "px"; // the words after it stay exactly where they were
+    test.first = keep;
   }
   // Code: one script line per screen line, with line numbers. Blank lines are shown but skipped.
   function renderCode() {
@@ -1178,6 +1223,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   }
   // Page layout: once you reach the third line, the top line is lifted off.
   function maybeShift() {
+    renderAhead(); trimBehind();
     if (test.layout !== "page" || test.code) return;
     const top = (w) => cache[w][0].t;
     const tops = [...new Set(cache.slice(test.first).filter(Boolean).map((c) => c[0].t))].sort((a, b) => a - b);
@@ -1190,10 +1236,18 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (!test.infinite || test.cur < test.targets.length - 30) return;
     const start = test.targets.length;
     if (test.survival && start >= SURVIVAL.maxWords) return;
-    const add = test.survival ? nextBatch(test.targets, { rand: test.rand, punct: test.opts.punct, nums: test.opts.nums }) : test.gen(50);
+    if (test.fixedEnd) return;
+    // flow: a stored galley can only hold so much, so the last batch is the last
+    if (test.flow && start + 50 >= MAX_GALLEY_WORDS) test.fixedEnd = true;
+    let add = test.survival ? nextBatch(test.targets, { rand: test.rand, punct: test.opts.punct, nums: test.opts.nums }) : test.gen(50);
+    if (test.marathon) {
+      const m = test.marathon, c = toTheLine(add, m, m.distance);
+      add = c.words; m.covered = c.covered; m.n = c.n; m.done = c.done;
+      if (c.done) test.fixedEnd = true;
+    }
     if (!add.length) return;
     test.targets.push(...add); test.typed.push(...add.map(() => "")); test.werr.push(...add.map(() => 0));
-    renderFrom(start); measure();
+    renderFrom(test.rendered); measure();
   }
   function setLetter(w, p, cls, shown, fix) {
     const s = wordEls[w].children[p], tk = test.tok && test.tok[w] ? test.tok[w][p] : "";
@@ -1680,7 +1734,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (!rc || !test.committed || (test.died && !test.survival)) return;
     test.raceOut = test.survival && rc.words != null ? { words: test.committed - rc.words } : { lead: leadSecs(rc.tl, myChars(), secs * 1000) };
   }
-  const ghostCard = () => test.committed && !test.flow && !test.race
+  const ghostCard = () => test.committed && !test.flow && !test.race && !test.marathon
     ? `<div class="card"><h3>Race your ghost</h3><p>The same ${test.code ? "script" : test.quote ? "quote" : "words"} again, with this run replayed beside you as a ghost.</p><button class="go" id="btnGhost">Start</button></div>`
     : "";
   function wireGhost() {
@@ -1906,7 +1960,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (e.key === "Tab") { e.preventDefault(); test.ended ? nextFromResults() : fresh(); return; }
     // finished: a space typed out of habit (or any letter) mustn't scroll the page away from the results
     if (test.ended) { if (e.key === "Enter") { e.preventDefault(); $("#btnPractice")?.click(); } else if (e.key === "Escape" && test.quote && !test.race) { e.preventDefault(); restart(); } else if (e.key === " ") e.preventDefault(); return; }
-    if (e.key === "Escape") { e.preventDefault(); if (test.flow) { if (test.committed) finish(); } else restart(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (test.flow) { if (test.committed) finish(); } else if (test.marathon && test.committed) finish(); else restart(); return; }
     if (e.repeat) { e.preventDefault(); return; }
     if (e.metaKey || (e.ctrlKey && e.key !== "Backspace") || (e.altKey && e.key !== "Backspace")) return;
     const t = e.timeStamp;
@@ -1954,7 +2008,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     placeCaret(); updateLive();
     if (!ok && test.sudden) { test.died = true; finish(t); return; }
     if (!ok && test.survival) { hit("miss", t, w); if (test.ended) return; }
-    if (!test.infinite && !test.ladder && w === test.targets.length - 1 && test.typed[w] === tgt) { commitWord(w); finish(t); }
+    if ((!test.infinite || test.fixedEnd) && !test.ladder && w === test.targets.length - 1 && test.typed[w] === tgt) { commitWord(w); finish(t); }
   }
   // forced: Deadline moving the caret on when a word's window closes, at that moment (at)
   function space(t, forced = null) {
@@ -1982,7 +2036,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (test.gate && test.total >= 50 && (test.okKeys / test.total) * 100 < test.gate) { test.died = true; test.gated = true; finish(t); return; }
     if (test.ladder && ladderStep(w, t)) return;
     if (test.survival && afterWord(w, t)) return;
-    if (!test.infinite && w === test.targets.length - 1) { finish(t); return; }
+    if ((!test.infinite || test.fixedEnd) && w === test.targets.length - 1) { finish(t); return; }
     test.cur++;
     ensureMore(); maybeShift(); placeCaret(); updateLive();
     if (test.survival) milestones();
@@ -2102,8 +2156,28 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const s = test.blind ? 0 : test.streak; // Blind keeps the streak to itself
     stage.classList.toggle("heat1", s >= 25 && s < 50); stage.classList.toggle("heat2", s >= 50 && s < 100); stage.classList.toggle("heat3", s >= 100);
     if (ok && (s === 25 || s === 50 || s === 100 || (s > 100 && s % 100 === 0))) { playBell(cfg.bell); flash(liveStreak, "mile"); }
+    if (test.marathon) kmLap(w); // under the word's own row, so stepping back into the word takes only that
     printRow(w);
     if (!ok) { test.corrections.push({ w, note: describe(test.targets[w], test.typed[w]) }); renderCorrections(); }
+  }
+  // Marathon: a row on the till roll at each kilometre, with that kilometre's pace
+  function kmLap(w) {
+    const m = test.marathon, ground = m.off[w] + test.targets[w].length + 1;
+    while (m.nextKm * MARATHON.km <= Math.min(ground, m.distance - 1)) {
+      const at = elapsed(), prev = m.laps.length ? m.laps[m.laps.length - 1] : 0, secs = Math.max(at - prev, 0.001);
+      m.laps.push(at);
+      const row = document.createElement("div"); row.className = "r fixed";
+      row.innerHTML = `<span>KM ${m.nextKm} · ${fmtTime(secs)}</span><span>${Math.round(MARATHON.km / 5 / (secs / 60))} WPM</span>`;
+      rows.prepend(row); flash(liveProg, "mile");
+      if (m.distance >= 20000 && m.nextKm === Math.floor(m.distance / 2 / MARATHON.km)) hud(`Halfway in ${fmtTime(at)}`);
+      m.nextKm++;
+    }
+  }
+  /** How far along the course you are, in characters: words done plus the letters of this one. */
+  function groundNow() {
+    const m = test.marathon; if (!m) return 0;
+    const w = Math.min(test.cur, test.targets.length - 1);
+    return Math.min(m.distance, (m.off[w] ?? 0) + Math.min(test.typed[w]?.length || 0, test.targets[w]?.length || 0));
   }
   function back(whole, t) {
     if (test.ended || !myTurn()) return;
@@ -2163,6 +2237,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (test.source.kind === "daily") return `DAILY · ${dayLabel(test.source.day).toUpperCase()}`;
     if (test.source.kind === "challenge") return `CHALLENGE · ${test.opts.mode === "time" ? test.opts.length + " SECONDS" : test.targets.length + " WORDS"}`;
     if (test.flow) return "FLOW";
+    if (test.marathon) return `${(distanceByChars(test.marathon.distance)?.name || "MARATHON").toUpperCase()} · ${test.marathon.distance.toLocaleString("en")} M`;
     if (test.source.kind === "dsurv") return `DAILY SURVIVAL · ${dayLabel(test.source.day).toUpperCase()}`;
     if (test.survival) return `SURVIVAL · ${survivalLabel(test.opts.surv).toUpperCase()}`;
     return test.infinite ? `${test.opts.length} SECONDS` : `${test.targets.length} WORDS`;
@@ -2180,6 +2255,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const name = test.code ? `L${pad(test.lineNo[w])} ${test.targets[w].trim()}` : test.targets[w];
     r.innerHTML = `<span>${esc(name)}</span><span>${s.txt}</span>`;
     rows.prepend(r);
+    if (rows.childElementCount > 400) rows.lastElementChild.remove(); // a marathon's roll keeps its last 400
   }
 
   /* ---------- focus ---------- */
@@ -2244,7 +2320,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       id: uuid(), userId: state.profile.id, at: Date.now(), session: test, stats: r,
       meta: {
         kind: test.duo && s.kind === "room" ? "duo" : s.kind, mode: test.code ? "code" : test.quote ? "quote" : s.kind === "practice" ? "practice" : test.flow ? "flow" : test.opts.mode,
-        length: test.code || test.quote || s.kind === "practice" ? test.targets.length : test.opts.mode === "time" ? test.opts.length : test.opts.mode === "words" ? test.targets.length : null,
+        length: test.code || test.quote || s.kind === "practice" ? test.targets.length : test.opts.mode === "time" || test.marathon ? test.opts.length : test.opts.mode === "words" ? test.targets.length : null,
         list: test.code || test.quote || test.survival ? null : test.opts.list,
         surv: test.survival ? { ...test.opts.surv, left: test.lives } : null, punct: !test.code && !test.quote && !!test.opts.punct, nums: !test.code && !test.quote && !!test.opts.nums, sudden: test.sudden,
         snippet: test.code ? test.snippet.id : test.quote ? test.quote.id : null, seed: test.seed, wordsDone: test.committed, lend: cfg.lendGhosts !== false,
@@ -2252,6 +2328,13 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         duo: test.duo ? { names: test.duo.names, rule: test.duo.rule, turn: test.duo.turn, clean: !!test.duo.clean, who: whoString(test.keys), ...(test.duo.online ? { online: { code: test.duo.online.code, round: test.duo.online.round, team: test.duo.online.tid, uids: test.duo.online.team, seat: test.duo.seat } } : {}), ...(test.duo.partnerLeft || (test.duo.online && test.duo.solo) ? { solo: true } : {}) } : null
       }
     });
+    if (test.marathon) {
+      const m = test.marathon;
+      m.finished = m.done && test.committed >= test.targets.length;
+      m.splits = splitsFrom(result.keys, result.targets, m.distance, m.finished ? r.secs : null);
+      result.splits = packSplits(m.splits);
+      if (!m.finished) result.dnf = true;
+    }
     test.lastResult = result;
     if (welcomeOff && test.committed) { welcomeOff(); welcomeOff = null; }
     const thisGalley = galleyNo();
@@ -2282,6 +2365,14 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     updateStanding(); renderConfig();
   }
 
+  // Marathon: the line under the stamp
+  function marathonLine(r) {
+    const m = test.marathon, name = distanceByChars(m.distance)?.name || fmtKm(m.distance);
+    if (!m.finished) return `Dropped out at ${fmtKm(m.off[test.committed] ?? m.covered)} of ${fmtKm(m.distance)}, after ${fmtTime(r.secs)}. It's kept, but a best needs the line.`;
+    const shape = paceShape(m.splits);
+    const how = !shape ? "" : Math.abs(shape.fade) < 1 ? " Even pace, both halves." : shape.negative ? ` Negative split: the second half ${Math.abs(shape.fade).toFixed(0)}% quicker.` : ` The second half ${shape.fade.toFixed(0)}% slower.`;
+    return `${name} in ${fmtTime(r.secs)}, ${Math.round(r.wpm)} wpm.${how}`;
+  }
   function showDone(r, change, no, earlierDailies) {
     const n = test.committed, clean = r.errors === 0 && r.corrections === 0 && !test.died;
     const unit = test.code ? (n === 1 ? "line" : "lines") : n === 1 ? "word" : "words";
@@ -2289,6 +2380,12 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     const marks = test.corrections.length;
     let stamp;
     if (test.survival) stamp = { cls: test.died ? "" : " grade clean", big: String(n), small: test.died ? "words survived" : test.committed >= SURVIVAL.maxWords ? "the whole roll" : "words, still standing", aria: `Survived ${n} words` };
+    else if (test.marathon) {
+      const m = test.marathon, name = distanceByChars(m.distance)?.name || fmtKm(m.distance);
+      stamp = m.finished
+        ? { cls: " time", big: fmtTime(r.secs), small: `${esc(name)} · ${r.acc.toFixed(1)}%`, aria: `Finished the ${name.toLowerCase()} in ${fmtTime(r.secs)}, ${r.acc.toFixed(1)}% accuracy` }
+        : { cls: "", big: "DNF", small: `out at ${fmtKm(m.off[test.committed] ?? m.covered)}`, aria: `Did not finish: stopped at ${fmtKm(m.off[test.committed] ?? m.covered)}` };
+    }
     else if (test.forfeit) stamp = { cls: "", big: "Forfeit", small: test.forfeit === "idle" ? "left idle" : "left the desk", aria: "Forfeit: Lockout ended it when you left" };
     else if (test.gated) stamp = { cls: "", big: "Stopped", small: `under ${test.gate}%`, aria: `Stopped by the accuracy gate at ${test.gate}%` };
     else if (test.died) stamp = { cls: "", big: "Spiked", small: "one mistake", aria: "Spiked: sudden death ended on a mistake" };
@@ -2300,6 +2397,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     let sub = test.survival && test.race && !test.died ? "Last one standing: everyone else was out."
       : test.survival
       ? (test.died ? `Out of lives on word ${n + 1}${lostBits ? `: ${lostBits}` : ""}.${test.ghost != null && n < test.ghost ? ` ${test.ghost - n} short of your best (${test.ghost}).` : ""}` : test.committed >= SURVIVAL.maxWords ? `The roll ran out at ${n} words with ${test.lives} ${test.lives === 1 ? "life" : "lives"} left. Nothing more to type.` : `Stopped with ${test.lives} ${test.lives === 1 ? "life" : "lives"} left${lostBits ? ` (${lostBits})` : ""}.`)
+      : test.marathon ? marathonLine(r)
       : test.forfeit ? `Lockout: ${test.forfeit === "idle" ? "ten seconds without a key" : "ten seconds away from the desk"}, so it's a forfeit. It's kept, but earns no PP and can't be a best.`
       : test.died ? `Sudden death: out on word ${n}.` : clean ? "Not a mark on it." : `${marks} ${marks === 1 ? "correction" : "corrections"} marked · best clean streak ${r.best}`;
     let badges = "";
@@ -2400,7 +2498,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     if (coach) note += `<div class="note coach"><b>Coach</b> ${esc(coach.text)} <button type="button" class="linkbtn" id="coachGo">${esc(coach.action.label)}</button></div>`;
     if (!test.committed) note = `<div class="note">Nothing finished, so this one wasn't saved.</div>`, more = "";
     if (test.race) badges += `<span class="rankup" id="racePlace">Waiting for the others…</span>`;
-    const seal = clean && n >= 10 && !test.survival ? (combo ? combo.name : "Perfect") : test.survival && change?.isBest && n >= 10 ? "New best" : "";
+    const dnf = test.marathon && !test.marathon.finished;
+    const seal = clean && n >= 10 && !test.survival && !dnf ? (combo ? combo.name : "Perfect") : (test.survival || (test.marathon && !dnf)) && change?.isBest && n >= 10 ? "New best" : "";
     const modChips = test.mods.length || test.sudden ? `<div class="modchips" aria-label="Modifiers">${[...(test.sudden ? ["sudden"] : []), ...test.mods].map((id) => `<i title="${esc(MODS[id].label)}">${MODS[id].short}</i>`).join("")}</div>` : "";
     const flourish = seal === "Perfect" ? flourishFor(test.lastResult?.id || String(no)) : "";
     // A perfect galley (or a survival best) prints the stamp in gold instead of adding a separate badge
@@ -2498,6 +2597,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       <div class="r"><span>MISSES</span><span>${r.errors}</span></div>
       <div class="r"><span>WPM</span><span>${Math.round(r.wpm)}</span></div>
       <div class="r total"><span>ACCURACY</span><span>${r.acc.toFixed(1)}%</span></div>
+      ${test.marathon ? `<div class="r"><span>${test.marathon.finished ? "FINISH" : "DNF AT"}</span><span>${test.marathon.finished ? fmtTime(r.secs) : fmtKm(test.marathon.off[test.committed] ?? test.marathon.covered).toUpperCase()}</span></div>` : ""}
       <div class="dash"></div>
       ${test.code
         ? `<div class="ticket"><small>** WHAT IT DOES **</small></div><div class="rtext">${esc(test.snippet.explain)}</div>
@@ -2516,7 +2616,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
     </div>
     <div class="panel"><h2>Speed</h2><div class="legend" id="legend"></div><div class="chart" id="chart"></div></div>`;
   const challengeCard = () => {
-    const ok = test.code || test.quote || ((test.source.kind === "normal" || test.source.kind === "challenge" || test.source.kind === "daily") && !test.flow && !test.survival);
+    const ok = test.code || test.quote || ((test.source.kind === "normal" || test.source.kind === "challenge" || test.source.kind === "daily") && !test.flow && !test.survival && !test.marathon);
     if (!ok || !test.committed) return "";
     let name = "";
     try { name = localStorage.getItem("retype-name") || ""; } catch { /* fine */ }
@@ -2529,6 +2629,37 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
   const shareCard = `<div class="card"><h3>Share card</h3><p>This galley's receipt as an image, stamp and all.</p><button class="go share" id="btnShare">Save image</button></div>`;
   const rowsFor = (items, head, cells) => items.length ? `<div class="row head">${head}</div>` + items.map(cells).join("") : "";
 
+  // Marathon: one bar per kilometre (the fatigue chart), then the halves and the extremes
+  function marathonPanel(m) {
+    const sp = m.splits || [];
+    if (!sp.length) return `<div class="panel splits"><h2>Splits</h2><div class="empty">Not a kilometre yet. Each one is 1,000 characters.</div></div>`;
+    const W = 640, H = 150, L = 34, R = 8, T = 10, B = 22, n = sp.length;
+    const top = Math.max(...sp.map((x) => x.wpm)), step = [10, 20, 25, 50, 100, 250, 500, 1000].find((s) => (top * 1.1) / s <= 5) || 2000, maxV = Math.ceil((top * 1.1) / step) * step;
+    const avg = (sp[sp.length - 1].km * MARATHON.km) / 5 / (sp[sp.length - 1].at / 60);
+    const shape = paceShape(sp);
+    const Y = (v) => T + (1 - Math.min(v, maxV) / maxV) * (H - T - B);
+    let prev = 0, bars = "";
+    const totalKm = sp[sp.length - 1].km, X = (km) => L + (km / totalKm) * (W - L - R);
+    sp.forEach((x, i) => {
+      const cls = shape && n > 2 && x === shape.fastest ? " fast" : shape && n > 2 && x === shape.slowest ? " slow" : "";
+      const x0 = X(prev) + 1, x1 = X(x.km) - 1;
+      bars += `<rect class="sb${cls}" x="${x0.toFixed(1)}" y="${Y(x.wpm).toFixed(1)}" width="${Math.max(1, x1 - x0).toFixed(1)}" height="${(Y(0) - Y(x.wpm)).toFixed(1)}"><title>${i === n - 1 && x.km % 1 ? "to the line" : `km ${Math.round(x.km)}`}: ${fmtTime(x.secs)}, ${Math.round(x.wpm)} wpm</title></rect>`;
+      prev = x.km;
+    });
+    let grid = "";
+    for (let v = 0; v <= maxV; v += step) grid += `<line class="cg" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"></line><text class="cy" x="${L - 6}" y="${Y(v) + 4}">${v}</text>`;
+    const every = totalKm > 25 ? 5 : totalKm > 8 ? 2 : 1;
+    for (let k = every; k <= totalKm; k += every) grid += `<text class="cx" x="${X(k)}" y="${H - 6}">${k}</text>`;
+    grid += `<line class="savg" x1="${L}" x2="${W - R}" y1="${Y(avg)}" y2="${Y(avg)}"><title>Average ${Math.round(avg)} wpm</title></line>`;
+    const halfWpm = (t) => (totalKm * MARATHON.km) / 2 / 5 / (t / 60);
+    const row = (label, time, wpm) => `<div class="row"><span class="wd">${label}</span><span></span><span class="n">${time}</span><span class="n">${Math.round(wpm)}</span></div>`;
+    const half = shape ? row("first half", fmtTime(shape.first), halfWpm(shape.first))
+      + row(`second half · ${Math.abs(shape.fade) < 1 ? "even" : shape.negative ? "negative split" : `${shape.fade.toFixed(0)}% slower`}`, fmtTime(shape.second), halfWpm(shape.second)) : "";
+    const ext = shape && n > 2 ? row(`quickest · km ${Math.round(shape.fastest.km)}`, fmtTime(shape.fastest.secs), shape.fastest.wpm) + row(`slowest · km ${Math.round(shape.slowest.km)}`, fmtTime(shape.slowest.secs), shape.slowest.wpm) : "";
+    return `<div class="panel splits wide"><h2>Splits</h2><p>Pace over each kilometre (1,000 characters), so you can see where it faded. The dashed line is your average, ${Math.round(avg)} wpm.</p>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Words per minute over each kilometre">${grid}${bars}</svg>
+      ${half || ext ? `<div class="row head"><span></span><span></span><span>time</span><span>wpm</span></div>${half}${ext}` : ""}</div>`;
+  }
   function wordResults(r, no) {
     const maxW = Math.max(...r.weak.map((w) => w.score), 0.001), maxP = Math.max(...r.pairs.map((p) => p.score), 0.001);
     const weakRows = rowsFor(r.weak, `<span>word</span><span>err</span><span>ms/key</span><span></span>`,
@@ -2559,7 +2690,8 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       <div class="row head"><span></span><span></span><span>wpm</span><span>accuracy</span></div>
       <div class="row"><span class="wd">flat out</span><span></span><span class="n">${fmtW(sp.sprint)}</span><span class="n">${fmtA(sp.sprint)}</span></div>
       <div class="row"><span class="wd">easy</span><span></span><span class="n">${fmtW(sp.easy)}</span><span class="n">${fmtA(sp.easy)}</span></div></div>` : "";
-    const modeLabel = cfg.mode === "words" ? `${cfg.words}-word` : cfg.mode === "time" ? `${cfg.time}-second` : cfg.mode === "survival" ? `${cfg.words}-word` : "flow";
+    const modeLabel = test.marathon ? (distanceByChars(test.marathon.distance)?.name || "marathon").toLowerCase() : cfg.mode === "words" ? `${cfg.words}-word` : cfg.mode === "time" ? `${cfg.time}-second` : cfg.mode === "survival" ? `${cfg.words}-word` : "flow";
+    const splitsPanel = test.marathon ? marathonPanel(test.marathon) : "";
     const q = test.quote;
     const canReport = q && q.community && !shared.has(q.id);
     const quotePanel = q ? `<div class="panel"><h2>The quote</h2><p class="quoteblock">${esc(q.text)}</p>${q.by || q.source ? `<div class="quoteby">- ${esc([q.by, q.source].filter(Boolean).join(", "))}${q.community && q.name ? ` · added by ${esc(q.name)}` : ""}</div>` : ""}
@@ -2581,6 +2713,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
         ${quotePanel}
         ${statBlock(r, `<div class="stat"><label>Best streak</label><b>${r.best}</b></div><div class="stat"><label>Fixes</label><b>${r.corrections}</b></div><div class="stat" title="How even your typing was, second by second, 0 to 100"><label>Rhythm</label><b>${rh == null ? "–" : Math.round(rh)}</b></div>`)}
         ${sprintPanel ? `<div class="panels">${sprintPanel}</div>` : ""}
+        ${splitsPanel ? `<div class="panels">${splitsPanel}</div>` : ""}
         <div class="panels">
           <div class="panel"><h2>Weak words</h2><p>Errors, plus how much slower than your median you typed them.</p>${weakRows}</div>
           <div class="panel"><h2>Slow letter pairs</h2><p>Time from one letter to the next. Your median is ${Math.round(r.globalMed)}ms a key.</p>${pairRows}</div>
@@ -2657,7 +2790,7 @@ export function startApp({ cfg, store, progress, accountsEnabled = false, cloudR
       || `<div class="empty">Not enough key pairs yet.</div>`;
     const cleanLines = test.targets.filter((t, w) => test.werr[w] === 0 && test.typed[w] === t).length;
     const nextTitle = SNIPPETS[(test.source.idx + 1) % SNIPPETS.length].title;
-    const modeLabel = cfg.mode === "words" ? `${cfg.words}-word` : cfg.mode === "time" ? `${cfg.time}-second` : cfg.mode === "survival" ? `${cfg.words}-word` : "flow";
+    const modeLabel = test.marathon ? (distanceByChars(test.marathon.distance)?.name || "marathon").toLowerCase() : cfg.mode === "words" ? `${cfg.words}-word` : cfg.mode === "time" ? `${cfg.time}-second` : cfg.mode === "survival" ? `${cfg.words}-word` : "flow";
     during.hidden = true; after.hidden = false;
     after.innerHTML = `
       <div class="sheet">

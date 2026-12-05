@@ -3,6 +3,8 @@
 import { score, dayKey } from "./progress.js";
 
 export const RESULT_VERSION = 1;
+/** The most words a stored galley holds (firestore.rules allows a little more): flow stops here. */
+export const MAX_GALLEY_WORDS = 8000;
 
 /** Pack the keystroke log: [word, pos, typedChar, ok, ms, flags]. flags: 1 = space/line end, 2 = backspace, 4 = a survival life lost to the speed floor. */
 export function packKeys(keys) {
@@ -15,7 +17,7 @@ export function buildResult({ id, userId, at, session, stats, meta }) {
   return {
     id, v: RESULT_VERSION, userId, at, day: dayKey(at),
     kind: meta.kind,                 // normal | mix | practice | code
-    mode: meta.mode,                 // words | time | flow | survival | code | quote | practice
+    mode: meta.mode,                 // words | time | flow | marathon | survival | code | quote | practice
     length: meta.length ?? null,     // word count or seconds
     list: meta.list ?? null, punct: !!meta.punct, nums: !!meta.nums, sudden: !!meta.sudden,
     snippet: meta.snippet ?? null, seed: meta.seed ?? null,
@@ -25,6 +27,8 @@ export function buildResult({ id, userId, at, session, stats, meta }) {
     ...(meta.modOpts ? { modOpts: meta.modOpts } : {}), // { deadline: pace }
     ...(meta.forfeit ? { forfeit: true } : {}),       // Lockout: left or went idle before the end
     ...(meta.duo ? { duo: meta.duo } : {}),           // a relay for two (core/relay.js)
+    ...(meta.splits?.length ? { splits: meta.splits } : {}), // marathon: seconds at each km and the line (core/marathon.js)
+    ...(meta.dnf ? { dnf: true } : {}),               // marathon: stopped before the line
     wpm: stats.wpm, raw: stats.raw, acc: stats.acc, score: score(stats.wpm, stats.acc),
     errors: stats.errors, fixes: stats.corrections, keyCount: stats.keys, secs: stats.secs,
     bestStreak: stats.best, wordsDone: meta.wordsDone, clean: stats.errors === 0 && stats.corrections === 0,

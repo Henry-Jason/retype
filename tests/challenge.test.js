@@ -24,7 +24,7 @@ describe("challenge links", () => {
     expect(decodeChallenge("not-a-link")).toBeNull();
     expect(decodeChallenge("")).toBeNull();
     const bad = (o) => btoa(JSON.stringify(o)).replace(/=+$/, "");
-    expect(decodeChallenge(bad({ v: 1, m: "w", s: 1, n: 5000, l: "1k" }))).toBeNull();
+    expect(decodeChallenge(bad({ v: 1, m: "w", s: 1, n: 5001, l: "1k" }))).toBeNull();
     expect(decodeChallenge(bad({ v: 1, m: "w", s: 1, n: 25, l: "zz" }))).toBeNull();
     expect(decodeChallenge(bad({ v: 1, m: "c", x: "nope" }))).toBeNull();
     expect(decodeChallenge(bad({ v: 2, m: "w", s: 1, n: 25, l: "1k" }))).toBeNull();

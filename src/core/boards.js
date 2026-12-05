@@ -10,6 +10,7 @@
 import { mulberry32 } from "./rng.js";
 import { genWords } from "./words.js";
 import { verifyForBoard } from "./verify.js";
+import { decodeKeys } from "./keylog.js";
 import { survivalSeq, replayLives, SURVIVAL } from "./survival.js";
 import { keyMods } from "./mods.js";
 import { score as scoreOf } from "./progress.js";
@@ -88,7 +89,8 @@ export function modeEntry({ uid, rid, result, name, country, now }) {
   if ((result.wordsDone || 0) < 10) return fail("too short", true);
   if (!dealtWords(result)) return fail("not the words its seed deals");
   let keys = result.keys;
-  if (typeof keys === "string") { try { keys = JSON.parse(keys); } catch { return fail("unreadable keystroke log"); } }
+  keys = decodeKeys(keys);
+  if (!keys) return fail("unreadable keystroke log");
   let words = null;
   if (result.mode === "survival") {
     const life = replayLives(keys, result.targets, result.surv, Number(result.secs) || null);

@@ -1,6 +1,6 @@
 // Settings: defaults, the settings page's options (in sections), and saving to this browser.
 export const DEFAULTS = {
-  mode: "words", words: 25, time: 30,
+  mode: "words", words: 25, time: 30, marathon: "5k",
   layout: "galley", lines: 3, size: "m", font: "courier", slide: "smooth", theme: "system",
   stop: "off", backspace: "on", sudden: false, ratio: 0.4, drillFocus: "both", drillLen: 50, drill: "weak", drillSlip: "auto", ladderSize: 10, ladderList: "10k", sprintRounds: 3, sprintLen: 12, sprintPacer: true,
   pace: 60, paperStats: "both", metronome: false, gate: 0, lookahead: "all",
@@ -15,7 +15,7 @@ export const DEFAULTS = {
 };
 
 export const PRESETS = { words: [25, 50, 100], time: [15, 30, 60, 120], drill: [25, 50, 100] };
-export const LIMITS = { words: [1, 1000], time: [5, 600] };
+export const LIMITS = { words: [1, 5000], time: [5, 600] };
 export const SLIDE = { off: 0, fast: 70, smooth: 110, slow: 160 };
 export const FS = { galley: { s: 34, m: 42, l: 50 }, page: { s: 24, m: 30, l: 36 } };
 export const FONTS = {

@@ -6,6 +6,7 @@
 // so two devices finishing galleys at the same moment can't overwrite each other's totals.
 import { applyResult } from "../storage/progress-service.js";
 import { legacyXp } from "./levels.js";
+import { encodeKeys, decodeKeys, KEYLOG_MAX } from "./keylog.js";
 import { mergeTop } from "./pp.js";
 import { mergeFeats } from "./feats.js";
 import { mergeCase } from "./typecase.js";
@@ -99,14 +100,15 @@ export function mergeGuest(doc, local, pending, today) {
 
 /* ---------- the cloud copy of a galley ---------- */
 
-// Firestore can't hold arrays inside arrays, so the packed keystroke log travels as a string.
+// Firestore can't hold arrays inside arrays, so the packed keystroke log travels as a string
+// (compactly: see keylog.js).
 export function toCloud(result, uid) {
-  return { ...result, userId: uid, keys: JSON.stringify(result.keys) };
+  const keys = encodeKeys(result.keys);
+  // too long to store (a very slow marathon): keep the galley, without its keystrokes
+  return { ...result, userId: uid, keys: keys.length < KEYLOG_MAX ? keys : "" };
 }
 export function fromCloud(doc) {
-  let keys = [];
-  try { keys = typeof doc.keys === "string" ? JSON.parse(doc.keys) : doc.keys || []; } catch { keys = []; }
-  return { ...doc, keys };
+  return { ...doc, keys: decodeKeys(doc.keys ?? []) || [] };
 }
 
 /* ---------- display names ---------- */

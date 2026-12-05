@@ -8,6 +8,8 @@ const SURV = (r) => r.mode === "survival";
 const big = (r, n) => (r.wordsDone || 0) >= n;
 const fast = (wpm) => (r) => (r.kind === "normal" || r.kind === "mix" || r.kind === "daily" || r.kind === "challenge" || r.kind === "room") && (r.mode === "words" || r.mode === "time") && big(r, 25) && r.acc >= 95 && r.wpm >= wpm;
 const survived = (n) => (r) => SURV(r) && big(r, n);
+// a marathon run to the line, at least this long
+const ran = (chars) => (r) => r.mode === "marathon" && !r.dnf && !r.forfeit && (r.length || 0) >= chars;
 const has = (r, ...ids) => !r.forfeit && ids.every((id) => (r.mods || []).includes(id));
 // typed to the end: every word of a words galley, the whole clock of a timed one, the whole quote or script
 const toEnd = (r) => !r.forfeit && (r.mode === "time" ? (r.secs || 0) >= (r.length || 0) - 0.5 : (r.wordsDone || 0) >= (r.length || 0));
@@ -35,6 +37,9 @@ export const FEATS = [
   { id: "surv500", head: "500 words survived; experts baffled", dek: "'We assumed someone would make a mistake eventually.'", hint: "Survive 500 words.", check: survived(500) },
   { id: "surv1000", head: "Thousand-word survivor refuses to stop", dek: "Officials considering a longer roll.", hint: "Survive 1,000 words.", check: survived(1000) },
   { id: "survroll", head: "Roll runs out before typist does", dek: "The till has been sent for repairs.", hint: "Reach the end of a survival roll.", check: survived(SURVIVAL.maxWords) },
+  { id: "run5k", head: "Typist completes 5K, asks where the medal is", dek: "Five thousand characters, every one of them on foot.", hint: "Finish a 5K marathon galley (5,000 characters).", check: ran(5000) },
+  { id: "runhalf", head: "Half marathon finished; fingers request ice bath", dek: "21,098 characters without stopping at the water table.", hint: "Finish a half marathon (21,098 characters).", check: ran(21098) },
+  { id: "runfull", head: "Typist completes marathon; wrists file complaint", dek: "42,195 characters. The desk has been told to lie down.", hint: "Finish a full marathon (42,195 characters).", check: ran(42195) },
   { id: "sudden100", head: "Sudden death? Not today", dek: "A hundred words on a single life.", hint: "Survive 100 words with 1 life.", check: (r) => SURV(r) && r.surv?.lives === 1 && big(r, 100) },
   { id: "dsurv", head: "Early edition: first daily survival filed", dek: "Today's run, on the record.", hint: "Play a daily survival run.", check: (r) => r.kind === "dsurv" },
   { id: "raceWin", head: "Upstart takes first place", dek: "The room applauds, mostly.", hint: "Win a race against at least one other typist (or ghost).", check: () => false },

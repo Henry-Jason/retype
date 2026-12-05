@@ -90,6 +90,7 @@ body.hide-live .live .stat{display:none}
 .stage{position:relative;background:var(--paper);border-block:1px solid var(--desk-line);cursor:text}
 #track{display:flex;font-family:var(--type);font-size:var(--fs);color:var(--todo)}
 .w{display:inline-block;margin-right:.6em;white-space:nowrap}
+#track>.spacer{flex:none;display:inline-block;height:1px}
 .l{position:relative;display:inline-block;line-height:1}
 .l.ok{color:var(--ink)}
 .l.bad{color:var(--pencil);text-decoration:line-through;text-decoration-thickness:2px}
@@ -244,6 +245,13 @@ kbd{font:700 11px "Courier Prime",monospace;color:var(--desk-ink);background:var
 .cg{stroke:var(--hairline)}
 .cy,.cx{fill:var(--ink-muted);font:11px var(--ui)}
 .cy{text-anchor:end}.cx{text-anchor:middle}
+/* marathon splits: one bar per kilometre */
+.panel.wide{grid-column:1/-1}
+.splits svg{display:block;width:100%;height:auto;margin:6px 0 10px}
+.splits .sb{fill:var(--ink);opacity:.55}
+.splits .sb.fast{fill:var(--kw);opacity:.9}
+.splits .sb.slow{fill:var(--pencil);opacity:.8}
+.splits .savg{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:4 4;opacity:.7}
 .c-act{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round}
 .c-area{fill:var(--ink);opacity:.06}
 .c-raw{fill:none;stroke:var(--todo);stroke-width:1.6;stroke-dasharray:4 3;stroke-linejoin:round}
@@ -351,7 +359,9 @@ body.flow .hint-flow{display:inline}
 .chips span i{font-style:normal;color:var(--pencil);margin-left:6px;font-size:12px}
 .sactions{display:flex;gap:8px;flex-wrap:wrap}
 .danger{color:var(--desk-pencil)!important}
-body.flow .hint-noflow{display:none}
+body.flow .hint-noflow,body.marathon .hint-noflow{display:none}
+.hint-marathon{display:none}
+body.marathon .hint-marathon{display:inline}
 
 /* challenge card */
 .chin{width:100%;font:14px var(--ui);padding:7px 9px;border:1px solid var(--desk-line);border-radius:6px;background:var(--paper);color:var(--ink)}
@@ -391,6 +401,7 @@ details summary{cursor:pointer;color:var(--ink)}
 .done .ppb{display:inline-block;margin:8px 8px 0 0;font:700 12px var(--type);letter-spacing:.04em;color:var(--paper);background:var(--ink);padding:4px 8px;border-radius:4px}
 .stamp.grade b{font-size:46px;letter-spacing:.08em;padding-left:.08em}
 .stamp.grade{padding:6px 26px 8px;min-width:150px}
+.stamp.time b{font-size:38px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
 .boardhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .boardhead h2{margin:0}
 .tbl td.grade{font-weight:700;font-family:var(--ui);letter-spacing:.04em}

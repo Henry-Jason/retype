@@ -12,6 +12,7 @@ import W5K from "../data/words-5k.js";
 import W10K from "../data/words-10k.js";
 import { pick } from "./rng.js";
 import { decorate } from "./words.js";
+import { decodeKeys } from "./keylog.js";
 
 /**
  * group: pressure | sight | text | feel. pp: the multiplier when it's proved from the keys (1 = none).
@@ -206,7 +207,7 @@ export function modWords(mod, n, { rand, list = "200", punct = false, nums = fal
 
 const keysOf = (result) => {
   let k = result.keys;
-  if (typeof k === "string") { try { k = JSON.parse(k); } catch { return null; } }
+  k = decodeKeys(k);
   return Array.isArray(k) ? k : null;
 };
 

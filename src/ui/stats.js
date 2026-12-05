@@ -15,6 +15,8 @@ import { FEATS, headline } from "../core/feats.js";
 import { ALL_SORTS, ROWS, rarity, rowsDone } from "../core/typecase.js";
 import { UNLOCKS } from "../core/unlocks.js";
 
+import { distanceByChars } from "../core/marathon.js";
+
 export function resultLabel(r) {
   if (r.kind === "code") return `code · ${SNIPPETS.find((s) => s.id === r.snippet)?.title || r.snippet}`;
   if (r.kind === "quote") return `quote · ${r.length} words`;
@@ -23,7 +25,7 @@ export function resultLabel(r) {
   if (r.kind === "room") return `friend race · ${r.mode === "time" ? `${r.length}s` : `${r.length} words`}`;
   if (r.kind === "challenge") return `challenge · ${r.mode === "time" ? `${r.length}s` : `${r.length} words`}`;
   if (r.mode === "survival") return [r.kind === "dsurv" ? `daily survival · ${new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "survival", `${r.wordsDone} words`, r.surv ? survivalLabel(r.surv) : "", r.punct ? "punctuation" : "", r.nums ? "numbers" : ""].filter(Boolean).join(" · ");
-  const base = r.mode === "flow" ? "flow" : r.mode === "time" ? `${r.length}s` : `${r.length} words`;
+  const base = r.mode === "flow" ? "flow" : r.mode === "marathon" ? `${(distanceByChars(r.length)?.name || "marathon").toLowerCase()}${r.dnf ? " · DNF" : ""}` : r.mode === "time" ? `${r.length}s` : `${r.length} words`;
   const extra = [r.kind === "mix" ? "mixed" : r.kind === "drill" ? "drill" : "", r.list && r.list !== "200" ? (LISTS[r.list]?.label || r.list).toLowerCase() : "", r.punct ? "punctuation" : "", r.nums ? "numbers" : "", r.sudden ? "sudden death" : ""].filter(Boolean);
   return [base, ...extra].join(" · ");
 }
@@ -46,7 +48,7 @@ const baseLabel = (key) => {
   }
   if (key.startsWith("code:")) return `code · ${SNIPPETS.find((s) => s.id === key.slice(5))?.title || key.slice(5)}`;
   const [len, list, ...rest] = key.split(" ");
-  const l = len.endsWith("w") ? `${len.slice(0, -1)} words` : len.endsWith("s") ? `${len.slice(0, -1)} seconds` : len;
+  const l = len.startsWith("marathon") ? (distanceByChars(+len.slice(8))?.name || "marathon").toLowerCase() : len.endsWith("w") ? `${len.slice(0, -1)} words` : len.endsWith("s") ? `${len.slice(0, -1)} seconds` : len;
   return [l, (LISTS[list]?.label || list).toLowerCase(), ...rest.map((x) => (x === "punct" ? "punctuation" : x === "nums" ? "numbers" : x === "sudden" ? "sudden death" : x))].join(" · ");
 };
 const shortDate = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
